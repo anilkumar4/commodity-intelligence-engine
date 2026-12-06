@@ -303,3 +303,34 @@ def test_ut015_feature_set_v2_and_events(tmp_cie_settings, synthetic_market_and_
     assert ctx["tender"]["in_tender_window"] is True
     assert ctx["tender"]["tender_warning"] is True
     assert "Put OI Support" in ctx["options_pcr"]["stance"]
+
+
+def test_ut016_physical_purity_breakdown_and_ibja_parser(tmp_cie_settings) -> None:
+    from cie.adapters import IBJASpotAdapter
+    from cie.domain.units import compute_physical_purity_breakdown
+
+    gold_rows = compute_physical_purity_breakdown("GOLD", 125240.0, base_purity_ppt=995.0, igst_pct=0.03)
+    assert len(gold_rows) == 4
+    r999 = next(r for r in gold_rows if r["fineness_ppt"] == 999)
+    r916 = next(r for r in gold_rows if r["fineness_ppt"] == 916)
+    assert r999["ex_gst_per_10g"] > r916["ex_gst_per_10g"]
+    assert r916["incl_gst_per_10g"] == pytest.approx(r916["ex_gst_per_10g"] * 1.03, rel=1e-4)
+
+    sil_rows = compute_physical_purity_breakdown("SILVER", 151276.0, base_purity_ppt=999.0, igst_pct=0.03)
+    assert len(sil_rows) == 2
+
+    policies = load_source_policies(tmp_cie_settings.config_dir)
+    adp = IBJASpotAdapter(policies["ibja_spot"])
+    sample_html = (
+        b'<html><input id="HdnGold" value=\'{"labels":["04/12/2026"],"purity999":[125747],"purity916":[115184]}\'/>'
+        b'<input id="HdnSilver" value=\'{"labels":["04/12/2026"],"silverRate":[151276]}\'/>'
+        b'<span id="GoldRatesCompare999">12575</span>'
+        b'<span id="GoldRatesCompare995">12524</span>'
+        b'<span id="GoldRatesCompare916">11518</span>'
+        b'<span id="GoldRatesCompare750">9431</span></html>'
+    )
+    parsed = adp.parse_raw(sample_html)
+    assert len(parsed) == 1
+    assert parsed[0]["gold_999_10g"] == pytest.approx(125750.0)
+    assert parsed[0]["gold_916_10g"] == pytest.approx(115180.0)
+    assert parsed[0]["silver_999_1kg"] == pytest.approx(151276.0)

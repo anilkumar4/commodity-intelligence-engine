@@ -1,0 +1,99 @@
+flowchart TD
+    %% Commodity Intelligence Engine (CIE) — Enforced Module Architecture Contract
+    %% Enforced by Intent Contract (.intent/default.yaml) with default_policy: deny_unlisted_edges
+
+    subgraph Delivery["Delivery & Entrypoints"]
+        UI["Streamlit Workbench (src/cie/ui)"]
+        API["FastAPI Service (src/cie/api)"]
+        CLI["Typer CLI (src/cie/cli.py)"]
+    end
+
+    subgraph Orchestration["Orchestration, Ledger & Telemetry"]
+        Ledger["Ledger & Pipeline Services (src/cie/ledger)"]
+        Observability["Tracing, Retry & Diagnostics (src/cie/observability)"]
+    end
+
+    subgraph CoreML["Quantitative Analytics & Pluggable ML SPI"]
+        Quant["Quant, Parity & Walk-Forward (src/cie/quant)"]
+        Engine["ForecastEngine SPI & Plugins (src/cie/engine)"]
+    end
+
+    subgraph Boundaries["External Adapters & Quality-Gated Storage"]
+        Adapters["Data Source Adapters (src/cie/adapters)"]
+        Ingestion["Raw Parquet Store & Quality Gate (src/cie/ingestion)"]
+    end
+
+    subgraph Foundation["Pure Core & Cross-Cutting Config"]
+        Config["Settings & YAML Loaders (src/cie/config.py)"]
+        Domain["Pure Domain Core (src/cie/domain)"]
+        Logging["Structlog JSONL & Trace IDs (src/cie/logging_config.py)"]
+        Root["Package Root (src/cie/__init__.py)"]
+    end
+
+    subgraph Verification["Automated Test Pyramid"]
+        Tests["Unit, Leakage, Integration & E2E Tests (tests/)"]
+    end
+
+    %% Entrypoints
+    UI --> Quant
+
+    API --> Config
+    API --> Domain
+    API --> Engine
+    API --> Ingestion
+    API --> Ledger
+    API --> Logging
+    API --> Observability
+    API --> Quant
+    API --> Root
+
+    CLI --> Adapters
+    CLI --> Config
+    CLI --> Domain
+    CLI --> Engine
+    CLI --> Ingestion
+    CLI --> Ledger
+    CLI --> Logging
+    CLI --> Observability
+    CLI --> Quant
+
+    %% Orchestration & Telemetry
+    Ledger --> Adapters
+    Ledger --> Config
+    Ledger --> Domain
+    Ledger --> Engine
+    Ledger --> Ingestion
+    Ledger --> Observability
+    Ledger --> Quant
+
+    Observability --> Config
+    Observability --> Domain
+    Observability --> Engine
+    Observability --> Ledger
+
+    %% Quant & SPI
+    Quant --> Adapters
+    Quant --> Domain
+    Quant --> Engine
+
+    Engine --> Domain
+
+    %% Adapters, Ingestion & Config -> Pure Domain Only
+    Adapters --> Domain
+    Ingestion --> Domain
+    Config --> Domain
+
+    %% Test Suite
+    Tests --> UI
+    Tests --> API
+    Tests --> CLI
+    Tests --> Ledger
+    Tests --> Observability
+    Tests --> Quant
+    Tests --> Engine
+    Tests --> Adapters
+    Tests --> Ingestion
+    Tests --> Config
+    Tests --> Domain
+    Tests --> Logging
+    Tests --> Root

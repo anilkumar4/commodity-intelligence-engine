@@ -1,6 +1,7 @@
 """Adapters package."""
 
 from cie.adapters.base import SourceAdapter, assert_ml_training_allowed
+from cie.adapters.ibja_spot import IBJASpotAdapter
 from cie.adapters.macro_feeds import (
     AlphaVantageFXAdapter,
     BLSMacroAdapter,
@@ -24,6 +25,7 @@ __all__ = [
     "FRBG17Adapter",
     "FRBH10Adapter",
     "FrankfurterFXAdapter",
+    "IBJASpotAdapter",
     "MCXBhavcopyAdapter",
     "MCXMarketWatchAdapter",
     "SourceAdapter",

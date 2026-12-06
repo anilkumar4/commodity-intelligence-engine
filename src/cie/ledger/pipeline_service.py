@@ -12,6 +12,7 @@ import pandas as pd
 import structlog
 
 from cie.adapters.base import SourceAdapter, assert_ml_training_allowed
+from cie.adapters.ibja_spot import IBJASpotAdapter
 from cie.adapters.macro_feeds import (
     AlphaVantageFXAdapter,
     BLSMacroAdapter,
@@ -325,7 +326,45 @@ def run_live_extraction(
                     "detail": str(exc),
                 }
             )
+
+    if "ibja_spot" in policies:
+        ibja_res = fetch_ibja_physical_rates(cfg)
+        results.append(ibja_res)
+        if ibja_res["status"] == "SUCCESS":
+            succeeded += 1
+        else:
+            failed += 1
     return {"succeeded": succeeded, "failed": failed, "results": results}
+
+
+def fetch_ibja_physical_rates(cfg: CIESettings) -> dict[str, Any]:
+    """Fetch official IBJA India physical 24K/22K/18K & Silver 999 rates (display-only, never ML)."""
+    repo = LedgerRepository(cfg.cie_db_path)
+    repo.init_db()
+    policies = load_source_policies(cfg.config_dir)
+    repo.sync_data_sources(policies)
+    store = RawAndNormalizedStore(cfg.cie_data_dir)
+    end_d = date.today()
+    pol = policies["ibja_spot"]
+    adp = IBJASpotAdapter(pol)
+    raw: bytes | None = None
+    try:
+        raw = retry_transient(partial(adp.fetch_raw, end_d - timedelta(days=90), end_d), op_name="fetch_ibja_spot")
+        rpath = store.archive_raw("ibja_spot", end_d, raw, ext="html")
+        parsed = adp.parse_raw(raw)
+        upserted = store.upsert_ibja_spot(parsed)
+        repo.record_ingestion_run("ibja_spot", "SUCCESS", len(parsed), upserted, str(rpath))
+        return {
+            "source_id": "ibja_spot",
+            "status": "SUCCESS",
+            "rows_upserted": upserted,
+            "detail": f"Archived {len(parsed)} IBJA physical spot days (display only)",
+        }
+    except Exception as exc:
+        if raw is not None:
+            quarantine_payload(cfg.cie_data_dir, "ibja_spot", raw, reason=str(exc))
+        repo.record_ingestion_run("ibja_spot", "FAILED", error_detail=str(exc))
+        return {"source_id": "ibja_spot", "status": "FAILED", "rows_upserted": 0, "detail": str(exc)}
 
 
 def ingest_uploaded_mcx_csv(cfg: CIESettings, raw_bytes: bytes, filename: str = "bhavcopy.csv") -> dict[str, Any]:

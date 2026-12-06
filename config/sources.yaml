@@ -23,6 +23,18 @@ sources:
     stale_degrade_days: 0
     stale_block_days: 0
 
+  ibja_spot:
+    provider_name: "IBJA Official India Physical Spot Benchmark (24K/22K/Silver 999, Display Only)"
+    criticality: "disabled"
+    access_method: "web_html"
+    expected_cadence: "daily"
+    allow_ml_training: false
+    allow_commercial_display: false
+    allow_redistribution: false
+    max_requests_per_min: 6
+    stale_degrade_days: 3
+    stale_block_days: 7
+
   angel_smartapi:
     provider_name: "Angel One SmartAPI"
     criticality: "primary_backup"

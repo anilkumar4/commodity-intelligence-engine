@@ -28,6 +28,10 @@ class RawAndNormalizedStore:
     def macro_parquet(self) -> Path:
         return self.norm_dir / "macro_observations.parquet"
 
+    @property
+    def ibja_parquet(self) -> Path:
+        return self.norm_dir / "ibja_spot.parquet"
+
     def archive_raw(self, source_id: str, as_of: date, raw_bytes: bytes, ext: str = "dat") -> Path:
         out_dir = self.raw_dir / source_id / f"yyyy={as_of.year:04d}" / f"mm={as_of.month:02d}"
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -67,6 +71,22 @@ class RawAndNormalizedStore:
         combined = combined.drop_duplicates(subset=["series_id", "observation_date", "vintage_id"], keep="last")
         combined = combined.sort_values(["series_id", "observation_date"]).reset_index(drop=True)
         combined.to_parquet(self.macro_parquet, index=False)
+        return len(new_df)
+
+    def upsert_ibja_spot(self, rows: list[dict[str, Any]]) -> int:
+        """Persist display-only IBJA physical spot rates separately from ML tables."""
+        if not rows:
+            return 0
+        new_df = pd.DataFrame(rows)
+        new_df["session_date"] = pd.to_datetime(new_df["session_date"]).dt.date
+        if self.ibja_parquet.exists():
+            existing = pd.read_parquet(self.ibja_parquet)
+            combined = pd.concat([existing, new_df], ignore_index=True)
+        else:
+            combined = new_df
+        combined = combined.drop_duplicates(subset=["session_date"], keep="last")
+        combined = combined.sort_values("session_date").reset_index(drop=True)
+        combined.to_parquet(self.ibja_parquet, index=False)
         return len(new_df)
 
     def query_duckdb(self, sql: str, read_only: bool = True) -> pd.DataFrame:

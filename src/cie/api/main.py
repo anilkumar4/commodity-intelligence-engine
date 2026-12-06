@@ -26,11 +26,13 @@ from cie.config import (
 )
 from cie.domain.events import build_market_context
 from cie.domain.models import EngineRole, QualityStatus
+from cie.domain.units import compute_physical_purity_breakdown
 from cie.engine.metadata import get_engine_metadata
 from cie.engine.registry import EngineRegistry
 from cie.ingestion.quality_gate import QualityGate
 from cie.ingestion.raw_store import RawAndNormalizedStore
 from cie.ledger.pipeline_service import (
+    fetch_ibja_physical_rates,
     get_live_daily_performance,
     get_walk_forward_daily_performance,
     ingest_uploaded_mcx_csv,
@@ -176,6 +178,50 @@ def create_app(settings: CIESettings | None = None) -> FastAPI:
     registry = EngineRegistry.from_configs(load_engine_configs(cfg.config_dir))
     repo.sync_data_sources(policies)
 
+    series_cache: dict[tuple[str, int, int, bool], pd.DataFrame] = {}
+
+    def _load_continuous_series(instrument_id: str, include_indicators: bool = False) -> pd.DataFrame:
+        if not store.market_parquet.exists():
+            return pd.DataFrame()
+        mkt_mtime = store.market_parquet.stat().st_mtime_ns
+        macro_mtime = store.macro_parquet.stat().st_mtime_ns if store.macro_parquet.exists() else 0
+        key = (instrument_id, mkt_mtime, macro_mtime, include_indicators)
+        cached = series_cache.get(key)
+        if cached is not None:
+            return cached
+
+        # Compute base parity series cleanly and cache before optional indicator overlay
+        base_key = (instrument_id, mkt_mtime, macro_mtime, False)
+        base_df = series_cache.get(base_key)
+        if base_df is None:
+            mkt = pd.read_parquet(store.market_parquet)
+            macro = pd.read_parquet(store.macro_parquet) if store.macro_parquet.exists() else pd.DataFrame()
+            inst = instruments[instrument_id]
+            cont = build_roll_adjusted_series(mkt, inst, calendars["MCX"])
+            if cont.empty:
+                return pd.DataFrame()
+            from cie.domain.calendar import ExchangeCalendar
+
+            cont["as_of_utc"] = pd.to_datetime(
+                [ExchangeCalendar.mcx_close_utc(d) for d in cont["session_date"]], utc=True
+            )
+            cx_sub = (
+                macro[macro["series_id"] == f"COMEX_{inst.commodity}_USD_OZ"]
+                if not macro.empty
+                else pd.DataFrame()
+            )
+            fx_sub = macro[macro["series_id"] == "USDINR_DAILY"] if not macro.empty else pd.DataFrame()
+            base_df = compute_parity_series(cont, cx_sub, fx_sub, inst, regimes)
+            if len(series_cache) > 16:
+                series_cache.clear()
+            series_cache[base_key] = base_df
+
+        if not include_indicators:
+            return base_df
+        ind_df = compute_technical_overlay_frame(base_df)
+        series_cache[key] = ind_df
+        return ind_df
+
     @app.get("/v1/health")
     def health() -> dict[str, Any]:
         return {"status": "ok", "version": __version__, "env": cfg.cie_env}
@@ -270,23 +316,10 @@ def create_app(settings: CIESettings | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         if instrument_id not in instruments:
             raise HTTPException(status_code=404, detail=f"Unknown instrument '{instrument_id}'")
-        if not store.market_parquet.exists():
-            return {"instrument_id": instrument_id, "series": []}
-        mkt = pd.read_parquet(store.market_parquet)
-        macro = pd.read_parquet(store.macro_parquet) if store.macro_parquet.exists() else pd.DataFrame()
         inst = instruments[instrument_id]
-        cont = build_roll_adjusted_series(mkt, inst, calendars["MCX"])
+        cont = _load_continuous_series(instrument_id, include_indicators=include_indicators)
         if cont.empty:
             return {"instrument_id": instrument_id, "series": []}
-
-        from cie.domain.calendar import ExchangeCalendar
-
-        cont["as_of_utc"] = pd.to_datetime([ExchangeCalendar.mcx_close_utc(d) for d in cont["session_date"]], utc=True)
-        cx_sub = macro[macro["series_id"] == f"COMEX_{inst.commodity}_USD_OZ"] if not macro.empty else pd.DataFrame()
-        fx_sub = macro[macro["series_id"] == "USDINR_DAILY"] if not macro.empty else pd.DataFrame()
-        cont = compute_parity_series(cont, cx_sub, fx_sub, inst, regimes)
-        if include_indicators:
-            cont = compute_technical_overlay_frame(cont)
         cont = cont.tail(limit)
 
         rows = []
@@ -338,14 +371,12 @@ def create_app(settings: CIESettings | None = None) -> FastAPI:
         as_of_d = datetime.now(UTC).date()
         expiry_d = None
         active_cid = None
-        if store.market_parquet.exists():
-            mkt = pd.read_parquet(store.market_parquet)
-            cont = build_roll_adjusted_series(mkt, inst, calendars["MCX"])
-            if not cont.empty:
-                latest_r = cont.iloc[-1]
-                as_of_d = pd.to_datetime(latest_r["session_date"]).date()
-                expiry_d = pd.to_datetime(latest_r["expiry_date"]).date()
-                active_cid = str(latest_r["contract_id"])
+        cont = _load_continuous_series(instrument_id, include_indicators=False)
+        if not cont.empty:
+            latest_r = cont.iloc[-1]
+            as_of_d = pd.to_datetime(latest_r["session_date"]).date()
+            expiry_d = pd.to_datetime(latest_r["expiry_date"]).date()
+            active_cid = str(latest_r["contract_id"])
         opt_pcr: float | None = None
         if store.macro_parquet.exists():
             macro = pd.read_parquet(store.macro_parquet)
@@ -362,6 +393,77 @@ def create_app(settings: CIESettings | None = None) -> FastAPI:
             opt_pcr_oi=opt_pcr,
             tender_days=inst.tender_days,
         )
+
+    @app.get("/v1/physical-rates/{instrument_id}")
+    def get_physical_rates(instrument_id: str) -> dict[str, Any]:
+        if instrument_id not in instruments:
+            raise HTTPException(status_code=404, detail=f"Unknown instrument '{instrument_id}'")
+        inst = instruments[instrument_id]
+        from cie.quant.parity_engine import resolve_policy_regime
+
+        igst_pct = resolve_policy_regime(datetime.now(UTC).date(), inst.commodity, regimes).igst_pct
+
+        live_ibja: dict[str, Any] | None = None
+        if store.ibja_parquet.exists():
+            ibja_df = pd.read_parquet(store.ibja_parquet).sort_values("session_date")
+            if not ibja_df.empty:
+                last_r = ibja_df.iloc[-1]
+                s_dt = last_r["session_date"]
+                dt_s = s_dt.isoformat() if hasattr(s_dt, "isoformat") else str(s_dt)
+                if inst.commodity == "GOLD" and pd.notna(last_r.get("gold_999_10g")):
+                    base_999 = float(last_r["gold_999_10g"])
+                    breakdown = compute_physical_purity_breakdown(
+                        "GOLD", base_999, base_purity_ppt=999.0, igst_pct=igst_pct
+                    )
+                    # Override 916 with exact IBJA published 916 rate if present
+                    if pd.notna(last_r.get("gold_916_10g")):
+                        exact_916 = float(last_r["gold_916_10g"])
+                        for item in breakdown:
+                            if item["fineness_ppt"] == 916:
+                                item["ex_gst_per_10g"] = round(exact_916, 2)
+                                item["incl_gst_per_10g"] = round(exact_916 * (1.0 + igst_pct), 2)
+                                item["ex_gst_per_1g"] = round(exact_916 / 10.0, 2)
+                                item["incl_gst_per_1g"] = round(exact_916 * (1.0 + igst_pct) / 10.0, 2)
+                    live_ibja = {
+                        "session_date": dt_s,
+                        "source": "IBJA Official India Physical Benchmark (ibjarates.com)",
+                        "breakdown": breakdown,
+                    }
+                elif inst.commodity == "SILVER" and pd.notna(last_r.get("silver_999_1kg")):
+                    base_sil = float(last_r["silver_999_1kg"])
+                    live_ibja = {
+                        "session_date": dt_s,
+                        "source": "IBJA Official India Physical Benchmark (ibjarates.com)",
+                        "breakdown": compute_physical_purity_breakdown(
+                            "SILVER", base_sil, base_purity_ppt=999.0, igst_pct=igst_pct
+                        ),
+                    }
+
+        mcx_derived: dict[str, Any] | None = None
+        cont = _load_continuous_series(instrument_id, include_indicators=False)
+        if not cont.empty:
+            lr = cont.iloc[-1]
+            base_px = float(lr["settlement"])
+            base_ppt = 995.0 if inst.commodity == "GOLD" else 999.0
+            mcx_derived = {
+                "session_date": lr["session_date"].isoformat(),
+                "mcx_settlement_ex_gst": round(base_px, 2),
+                "breakdown": compute_physical_purity_breakdown(
+                    inst.commodity, base_px, base_purity_ppt=base_ppt, igst_pct=igst_pct
+                ),
+            }
+
+        return {
+            "instrument_id": instrument_id,
+            "commodity": inst.commodity,
+            "igst_pct": round(igst_pct * 100.0, 2),
+            "live_ibja": live_ibja,
+            "mcx_derived": mcx_derived,
+            "note": (
+                "Physical bullion rates without jewelry making charges. "
+                "Ex-GST = wholesale bullion; Incl. 3% GST = retail billing metal cost."
+            ),
+        }
 
     @app.get("/v1/forecasts/latest")
     def get_latest_forecast(
@@ -841,20 +943,12 @@ def create_app(settings: CIESettings | None = None) -> FastAPI:
     def action_evaluate_indicator(req: EvaluateIndicatorRequest) -> dict[str, Any]:
         if req.instrument_id not in instruments:
             raise HTTPException(status_code=404, detail=f"Unknown instrument '{req.instrument_id}'")
-        if not store.market_parquet.exists():
-            raise HTTPException(status_code=404, detail="No market data loaded yet.")
-        mkt = pd.read_parquet(store.market_parquet)
-        macro = pd.read_parquet(store.macro_parquet) if store.macro_parquet.exists() else pd.DataFrame()
-        inst = instruments[req.instrument_id]
-        cont = build_roll_adjusted_series(mkt, inst, calendars["MCX"])
+        cont = _load_continuous_series(req.instrument_id, include_indicators=False)
         if cont.empty:
+            if not store.market_parquet.exists():
+                raise HTTPException(status_code=404, detail="No market data loaded yet.")
             return {"dates": [], "values": []}
-        from cie.domain.calendar import ExchangeCalendar
-
-        cont["as_of_utc"] = pd.to_datetime([ExchangeCalendar.mcx_close_utc(d) for d in cont["session_date"]], utc=True)
-        cx_sub = macro[macro["series_id"] == f"COMEX_{inst.commodity}_USD_OZ"] if not macro.empty else pd.DataFrame()
-        fx_sub = macro[macro["series_id"] == "USDINR_DAILY"] if not macro.empty else pd.DataFrame()
-        cont = compute_parity_series(cont, cx_sub, fx_sub, inst, regimes).tail(req.limit)
+        cont = cont.tail(req.limit)
         try:
             vals = evaluate_formula(req.expr, cont)
         except ValueError as exc:
@@ -869,20 +963,10 @@ def create_app(settings: CIESettings | None = None) -> FastAPI:
     def action_strategy_backtest(req: StrategyBacktestRequest) -> dict[str, Any]:
         if req.instrument_id not in instruments:
             raise HTTPException(status_code=404, detail=f"Unknown instrument '{req.instrument_id}'")
-        if not store.market_parquet.exists():
-            raise HTTPException(status_code=404, detail="No market data loaded yet.")
-        mkt = pd.read_parquet(store.market_parquet)
-        macro = pd.read_parquet(store.macro_parquet) if store.macro_parquet.exists() else pd.DataFrame()
-        inst = instruments[req.instrument_id]
-        cont = build_roll_adjusted_series(mkt, inst, calendars["MCX"])
+        cont = _load_continuous_series(req.instrument_id, include_indicators=False)
         if cont.empty:
-            raise HTTPException(status_code=404, detail="No continuous contract series available.")
-        from cie.domain.calendar import ExchangeCalendar
-
-        cont["as_of_utc"] = pd.to_datetime([ExchangeCalendar.mcx_close_utc(d) for d in cont["session_date"]], utc=True)
-        cx_sub = macro[macro["series_id"] == f"COMEX_{inst.commodity}_USD_OZ"] if not macro.empty else pd.DataFrame()
-        fx_sub = macro[macro["series_id"] == "USDINR_DAILY"] if not macro.empty else pd.DataFrame()
-        cont = compute_parity_series(cont, cx_sub, fx_sub, inst, regimes).tail(req.lookback_days)
+            raise HTTPException(status_code=404, detail="No market data loaded yet.")
+        cont = cont.tail(req.lookback_days)
         try:
             res = run_strategy_backtest(
                 cont,
@@ -925,6 +1009,10 @@ def create_app(settings: CIESettings | None = None) -> FastAPI:
             )
         except Exception as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/v1/actions/fetch-ibja")
+    def action_fetch_ibja() -> dict[str, Any]:
+        return fetch_ibja_physical_rates(cfg)
 
     return app
 

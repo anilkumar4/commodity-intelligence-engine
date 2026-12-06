@@ -466,3 +466,8 @@ def test_it012_stooq_options_pcr_strategy_and_replay_api(tmp_cie_settings) -> No
     )
     assert r_live.status_code == 200
     assert r_live.json()["summary"]["n_total_days"] >= 5
+
+    r_phys = client.get("/v1/physical-rates/MCX:GOLD:FRONT_CONTINUOUS")
+    assert r_phys.status_code == 200
+    assert r_phys.json()["mcx_derived"]["breakdown"]
+    assert any(r["fineness_ppt"] == 916 for r in r_phys.json()["mcx_derived"]["breakdown"])

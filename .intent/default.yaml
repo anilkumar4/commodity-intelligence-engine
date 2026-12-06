@@ -1,0 +1,74 @@
+name: default
+intent: >-
+  Develop, maintain, and verify features in the Commodity Intelligence Engine (CIE)
+  while preserving hexagonal module boundaries, ML temporal non-leakage invariants,
+  source licensing guardrails (allow_ml_training), CBIC/MCX reference configs, and
+  append-only forecast ledger integrity.
+
+scope:
+  modify:
+    - "src/cie/**"
+    - "tests/**"
+  read_only:
+    - "migrations/**"
+    - "alembic.ini"
+    - "config/policy_regimes.yaml"
+    - "config/calendars.yaml"
+    - "config/instruments.yaml"
+    - "config/sources.yaml"
+    - ".env"
+    - ".env.*"
+    - ".streamlit/secrets.toml"
+  modify_symbols: []
+
+forbid:
+  - new_dependencies
+  - test_weakening
+  - high_risk_files
+  - architecture_drift
+
+high_risk:
+  include:
+    - "src/cie/ledger/repository.py"
+    - "src/cie/ingestion/quality_gate.py"
+    - "src/cie/adapters/base.py"
+    - "src/cie/quant/features.py"
+    - "src/cie/quant/walk_forward.py"
+    - "config/engines.yaml"
+    - "pyproject.toml"
+  exclude: []
+
+architecture:
+  diagram: "docs/diagrams/architecture-contract.mmd"
+  node_mappings:
+    UI:
+      - "src/cie/ui/**"
+    API:
+      - "src/cie/api/**"
+    CLI:
+      - "src/cie/cli.py"
+    Ledger:
+      - "src/cie/ledger/**"
+    Observability:
+      - "src/cie/observability/**"
+    Quant:
+      - "src/cie/quant/**"
+    Engine:
+      - "src/cie/engine/**"
+    Adapters:
+      - "src/cie/adapters/**"
+    Ingestion:
+      - "src/cie/ingestion/**"
+    Config:
+      - "src/cie/config.py"
+    Domain:
+      - "src/cie/domain/**"
+    Logging:
+      - "src/cie/logging_config.py"
+    Root:
+      - "src/cie/__init__.py"
+    Tests:
+      - "tests/**"
+  default_policy: "deny_unlisted_edges"
+
+allow_exceptions: true

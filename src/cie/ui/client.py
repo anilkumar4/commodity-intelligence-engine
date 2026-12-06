@@ -17,15 +17,27 @@ def _is_local_url(url: str) -> bool:
     return url.startswith(("http://127.0.0.1", "http://localhost"))
 
 
+def _format_response(resp: httpx.Response) -> tuple[int, Any]:
+    try:
+        data = resp.json()
+    except ValueError:
+        return resp.status_code, {"detail": resp.text}
+    if resp.status_code == 404 and isinstance(data, dict) and data.get("detail") == "Not Found":
+        return 404, {
+            "detail": (
+                f"Route {resp.request.url.path} not found on {get_api_url()}. "
+                "Your uvicorn server is running an older build — restart it with: "
+                "`uvicorn cie.api.main:app --host 127.0.0.1 --port 8000 --reload`."
+            )
+        }
+    return resp.status_code, data
+
+
 def api_get(path: str, params: dict[str, Any] | None = None, timeout: float = 15.0) -> tuple[int, Any]:
     url = f"{get_api_url()}{path}"
     try:
         with httpx.Client(timeout=timeout, trust_env=not _is_local_url(url)) as client:
-            resp = client.get(url, params=params)
-            try:
-                return resp.status_code, resp.json()
-            except ValueError:
-                return resp.status_code, {"detail": resp.text}
+            return _format_response(client.get(url, params=params))
     except httpx.HTTPError as exc:
         return 503, {"detail": f"Backend API unreachable at {get_api_url()}: {exc}"}
 
@@ -34,11 +46,7 @@ def api_post(path: str, json_body: dict[str, Any] | None = None, timeout: float 
     url = f"{get_api_url()}{path}"
     try:
         with httpx.Client(timeout=timeout, trust_env=not _is_local_url(url)) as client:
-            resp = client.post(url, json=json_body or {})
-            try:
-                return resp.status_code, resp.json()
-            except ValueError:
-                return resp.status_code, {"detail": resp.text}
+            return _format_response(client.post(url, json=json_body or {}))
     except httpx.HTTPError as exc:
         return 503, {"detail": f"Backend API unreachable at {get_api_url()}: {exc}"}
 

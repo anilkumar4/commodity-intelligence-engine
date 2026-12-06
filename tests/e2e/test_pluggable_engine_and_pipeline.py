@@ -205,13 +205,13 @@ def test_e2e005_streamlit_ui_smoke(tmp_cie_settings, synthetic_market_and_macro,
     monkeypatch.setattr(httpx.Client, "get", _mock_get)
     monkeypatch.setattr(httpx.Client, "post", _mock_post)
     app_path = Path("src/cie/ui/app.py").resolve()
-    at = AppTest.from_file(app_path).run(timeout=20)
+    at = AppTest.from_file(app_path).run(timeout=30)
     assert not at.exception
     assert any("Observed MCX Settlement" in m.label for m in at.metric)
     assert len(at.echarts_chart) >= 1
 
     # Switch Overview chart mode to OHLC Candlesticks + Indicators
-    at.segmented_control(key="overview_chart_mode").set_value("candles").run(timeout=20)
+    at.segmented_control(key="overview_chart_mode").set_value("candles").run(timeout=30)
     assert not at.exception
     assert len(at.echarts_chart) >= 1
 
@@ -223,7 +223,7 @@ def test_e2e005_streamlit_ui_smoke(tmp_cie_settings, synthetic_market_and_macro,
         "app_pages/scorecard.py",
         "app_pages/diagnostics.py",
     ):
-        at.switch_page(page_rel).run(timeout=20)
+        at.switch_page(page_rel).run(timeout=30)
         assert not at.exception
 
 

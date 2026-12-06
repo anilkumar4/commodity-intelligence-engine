@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 TROY_OUNCE_IN_GRAMS: float = 31.1034768
 
 
@@ -28,3 +30,57 @@ def log_return_to_price(ref_price: float, log_ret: float) -> float:
     if ref_price <= 0:
         raise ValueError("ref_price must be positive.")
     return float(ref_price * math.exp(log_ret))
+
+
+def compute_physical_purity_breakdown(
+    commodity: str,
+    base_ex_gst_inr: float,
+    *,
+    base_purity_ppt: float | None = None,
+    igst_pct: float = 0.03,
+) -> list[dict[str, Any]]:
+    """Compute 24K/22K/18K Gold (per 10g & 1g) or 999/925 Silver (per 1kg, 10g & 1g) without making charges."""
+    if base_ex_gst_inr <= 0:
+        return []
+    comm = commodity.upper()
+    rows: list[dict[str, Any]] = []
+    if comm == "GOLD":
+        # MCX Gold settles at 995 purity per 10g Ex-GST; IBJA 999 is 999 ppt per 10g Ex-GST
+        ref_ppt = base_purity_ppt or 995.0
+        for label, ppt in (
+            ("24K Pure Gold (999)", 999.0),
+            ("24K Standard (995 · MCX Base)", 995.0),
+            ("22K Jewelry Purity (916)", 916.0),
+            ("18K Jewelry Purity (750)", 750.0),
+        ):
+            ex_10g = base_ex_gst_inr * (ppt / ref_ppt)
+            incl_10g = ex_10g * (1.0 + igst_pct)
+            rows.append(
+                {
+                    "purity": label,
+                    "fineness_ppt": int(ppt),
+                    "ex_gst_per_10g": round(ex_10g, 2),
+                    "incl_gst_per_10g": round(incl_10g, 2),
+                    "ex_gst_per_1g": round(ex_10g / 10.0, 2),
+                    "incl_gst_per_1g": round(incl_10g / 10.0, 2),
+                }
+            )
+    else:
+        ref_ppt = base_purity_ppt or 999.0
+        for label, ppt in (
+            ("Fine Silver (999)", 999.0),
+            ("Sterling Silver (925)", 925.0),
+        ):
+            ex_1kg = base_ex_gst_inr * (ppt / ref_ppt)
+            incl_1kg = ex_1kg * (1.0 + igst_pct)
+            rows.append(
+                {
+                    "purity": label,
+                    "fineness_ppt": int(ppt),
+                    "ex_gst_per_1kg": round(ex_1kg, 2),
+                    "incl_gst_per_1kg": round(incl_1kg, 2),
+                    "incl_gst_per_10g": round(incl_1kg / 100.0, 2),
+                    "incl_gst_per_1g": round(incl_1kg / 1000.0, 2),
+                }
+            )
+    return rows
