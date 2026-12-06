@@ -61,3 +61,17 @@ engines:
     params:
       constituents: ["elastic_net_m1", "lgbm_quantile_m2"]
       weights: [0.35, 0.65]
+
+  - engine_plugin_id: "hgb_quantile_m4"
+    class_path: "cie.engine.plugins.hist_gbr:HistGBRQuantileEngine"
+    version: "1.0.0"
+    role: "SHADOW"
+    instruments: ["MCX:GOLD:FRONT_CONTINUOUS", "MCX:SILVER:FRONT_CONTINUOUS"]
+    horizons: [1, 5, 20]
+    params:
+      max_iter: 150
+      learning_rate: 0.03
+      max_leaf_nodes: 15
+      min_samples_leaf: 25
+      l2_regularization: 1.0
+      random_state: 42

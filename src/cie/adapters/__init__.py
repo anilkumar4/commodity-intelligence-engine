@@ -6,12 +6,14 @@ from cie.adapters.macro_feeds import (
     BLSMacroAdapter,
     CFTCCOTAdapter,
     ComexDatabentoAdapter,
+    FrankfurterFXAdapter,
     FRBG17Adapter,
     FRBH10Adapter,
+    StooqGlobalBullionAdapter,
     USTreasuryYieldAdapter,
     WorldBankPinkSheetAdapter,
 )
-from cie.adapters.mcx_bhavcopy import AngelSmartAPIAdapter, MCXBhavcopyAdapter
+from cie.adapters.mcx_bhavcopy import AngelSmartAPIAdapter, MCXBhavcopyAdapter, MCXMarketWatchAdapter
 
 __all__ = [
     "AlphaVantageFXAdapter",
@@ -21,8 +23,11 @@ __all__ = [
     "ComexDatabentoAdapter",
     "FRBG17Adapter",
     "FRBH10Adapter",
+    "FrankfurterFXAdapter",
     "MCXBhavcopyAdapter",
+    "MCXMarketWatchAdapter",
     "SourceAdapter",
+    "StooqGlobalBullionAdapter",
     "USTreasuryYieldAdapter",
     "WorldBankPinkSheetAdapter",
     "assert_ml_training_allowed",

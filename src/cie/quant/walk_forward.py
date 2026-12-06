@@ -25,6 +25,8 @@ class WalkForwardMetrics:
     coverage_80pct: float
     mean_width: float
     passed_gate: bool
+    brier_score: float = 0.25
+    directional_accuracy_pct: float = 50.0
 
 
 def _pinball(y: np.ndarray, q_hat: np.ndarray, alpha: float) -> float:
@@ -57,6 +59,7 @@ def run_walk_forward(
     preds_p50: list[float] = []
     preds_p10_raw: list[float] = []
     preds_p90_raw: list[float] = []
+    prob_ups: list[float] = []
     y_vals: list[float] = []
     sigmas: list[float] = []
     dates: list[Any] = []
@@ -81,6 +84,8 @@ def run_walk_forward(
                 preds_p50.append(out.p50_ret)
                 preds_p10_raw.append(out.p10_ret if out.p10_ret is not None else out.p50_ret)
                 preds_p90_raw.append(out.p90_ret if out.p90_ret is not None else out.p50_ret)
+                fallback_prob = 0.5 if out.p50_ret == 0 else (0.6 if out.p50_ret > 0 else 0.4)
+                prob_ups.append(float(out.dir_prob_up) if out.dir_prob_up is not None else fallback_prob)
                 y_vals.append(float(row_df[target_col].iloc[0]))
                 sigmas.append(float(row_df["mcx_rv_20d"].iloc[0]) if "mcx_rv_20d" in row_df else 0.15)
                 dates.append(row_df["session_date"].iloc[0])
@@ -93,6 +98,7 @@ def run_walk_forward(
     p50_arr = np.asarray(preds_p50, dtype=float)
     p10_raw = np.asarray(preds_p10_raw, dtype=float)
     p90_raw = np.asarray(preds_p90_raw, dtype=float)
+    prob_arr = np.asarray(prob_ups, dtype=float)
     sig_arr = np.asarray(sigmas, dtype=float)
 
     use_raw = reg_engine.engine.capabilities.supports_quantiles
@@ -113,6 +119,7 @@ def run_walk_forward(
             "p10": cal_p10,
             "p50": p50_arr,
             "p90": cal_p90,
+            "prob_up": prob_arr,
         }
     )
 
@@ -124,6 +131,7 @@ def run_walk_forward(
     ep50 = eval_df["p50"].to_numpy()
     ep10 = eval_df["p10"].to_numpy()
     ep90 = eval_df["p90"].to_numpy()
+    eprob = eval_df["prob_up"].to_numpy()
 
     mae = float(np.mean(np.abs(ey - ep50)))
     rmse = float(np.sqrt(np.mean((ey - ep50) ** 2)))
@@ -132,6 +140,8 @@ def run_walk_forward(
     pinball = float(np.mean([_pinball(ey, ep10, 0.10), _pinball(ey, ep50, 0.50), _pinball(ey, ep90, 0.90)]))
     cov = float(np.mean((ey >= ep10) & (ey <= ep90)))
     width = float(np.mean(ep90 - ep10))
+    brier = float(np.mean(((ey >= 0.0).astype(float) - eprob) ** 2))
+    dir_acc_pct = float(np.mean((ey >= 0.0) == (ep50 >= 0.0)) * 100.0)
     passed = (mase < 1.0 or reg_engine.engine_plugin_id == "random_walk_b0") and (0.70 <= cov <= 0.90)
 
     metrics = WalkForwardMetrics(
@@ -145,5 +155,7 @@ def run_walk_forward(
         coverage_80pct=cov,
         mean_width=width,
         passed_gate=passed,
+        brier_score=brier,
+        directional_accuracy_pct=dir_acc_pct,
     )
     return metrics, out_df, aci_state.to_dict()

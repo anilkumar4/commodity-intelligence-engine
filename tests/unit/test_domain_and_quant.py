@@ -168,3 +168,138 @@ def test_ut012_ensemble_point_first_post_calibration() -> None:
     )
     out = ens.predict(df.iloc[:1], art)
     assert out.p10_ret is None and out.p90_ret is None
+
+
+def test_ut013_research_signal_bias_and_edge_guardrails() -> None:
+    from cie.quant.signal_summary import DISCLAIMER_TEXT, compute_research_signal
+
+    sig_bull = compute_research_signal(
+        ref_price=78000.0,
+        pred_p10_ret=-0.005,
+        pred_p50_ret=0.012,
+        pred_p90_ret=0.025,
+        pred_p10_price=77611.0,
+        pred_p50_price=78942.0,
+        pred_p90_price=79975.0,
+        dir_prob_up=0.68,
+        quote_unit="INR/10g",
+        data_quality_flag="OK",
+        snapshot_inputs={"domestic_basis_pct": -0.008, "comex_ret_1d_lag": 0.006},
+        top_drivers=[{"feature": "comex_ret_1d_lag", "contribution": 0.0042, "method": "linear"}],
+        mase=0.88,
+        basis_z20=-1.35,
+    )
+    assert sig_bull["bias_label"] == "Bullish Research Bias"
+    assert sig_bull["has_historical_edge"] is True
+    assert sig_bull["parity_stance"] == "Discount to Import Parity"
+    assert sig_bull["disclaimer"] == DISCLAIMER_TEXT
+    assert sig_bull["driver_takeaways"]
+
+    sig_weak = compute_research_signal(
+        ref_price=78000.0,
+        pred_p10_ret=-0.01,
+        pred_p50_ret=0.01,
+        pred_p90_ret=0.02,
+        pred_p10_price=77224.0,
+        pred_p50_price=78784.0,
+        pred_p90_price=79575.0,
+        dir_prob_up=0.62,
+        quote_unit="INR/10g",
+        data_quality_flag="OK",
+        mase=1.15,
+    )
+    assert sig_weak["has_historical_edge"] is False
+    assert "Low" in sig_weak["conviction"]
+
+    sig_blk = compute_research_signal(
+        ref_price=78000.0,
+        pred_p10_ret=0.0,
+        pred_p50_ret=0.0,
+        pred_p90_ret=0.0,
+        pred_p10_price=78000.0,
+        pred_p50_price=78000.0,
+        pred_p90_price=78000.0,
+        dir_prob_up=0.5,
+        quote_unit="INR/10g",
+        data_quality_flag="BLOCKED",
+    )
+    assert sig_blk["bias_label"] == "Blocked by Quality Gate"
+
+
+def test_ut014_indicators_formula_safety_and_strategy_backtest() -> None:
+    from cie.quant.indicators import compute_technical_overlay_frame, evaluate_formula
+    from cie.quant.risk_sizing import compute_position_risk
+    from cie.quant.strategy_backtest import run_strategy_backtest
+
+    n = 90
+    dates = pd.date_range("2026-01-01", periods=n, freq="B").date
+    px = np.linspace(72000.0, 78000.0, n) + np.sin(np.arange(n) * 0.4) * 500.0
+    df = pd.DataFrame(
+        {
+            "session_date": dates,
+            "open": px - 120.0,
+            "high": px + 260.0,
+            "low": px - 240.0,
+            "close": px,
+            "settlement": px,
+            "volume": 10000,
+            "open_interest": 22000,
+            "domestic_basis_pct": -0.004,
+        }
+    )
+    ov = compute_technical_overlay_frame(df)
+    for col in ("ema_9", "ema_21", "sma_50", "bb_upper", "bb_lower", "supertrend", "rsi_14", "macd_hist", "atr_14"):
+        assert col in ov.columns
+
+    sig = evaluate_formula("ema(close, 9) > ema(close, 21) and rsi(close, 14) < 85", df)
+    assert len(sig) == n and sig.dtype == bool
+
+    # Security guardrail: unsafe attribute/import access must raise ValueError cleanly
+    with pytest.raises(ValueError):
+        evaluate_formula("__import__('os').system('echo x')", df)
+    with pytest.raises(ValueError):
+        evaluate_formula("close.__class__", df)
+
+    bt = run_strategy_backtest(df, preset="ema_cross", cost_bps_per_leg=4.0)
+    assert len(bt["equity_curve"]) == n
+    assert bt["summary"]["total_trades"] >= 1
+
+    risk_goldm = compute_position_risk(
+        variant_id="GOLDM",
+        spot_price=78000.0,
+        p10_price=76500.0,
+        atr_14=600.0,
+        max_risk_budget_inr=30000.0,
+    )
+    assert risk_goldm["notional_per_lot_inr"] == pytest.approx(780000.0)
+    assert risk_goldm["pnl_per_1_point_inr"] == pytest.approx(10.0)
+    assert risk_goldm["suggested_max_lots"] == 2
+
+
+def test_ut015_feature_set_v2_and_events(tmp_cie_settings, synthetic_market_and_macro) -> None:
+    from cie.config import load_calendars, load_instruments, load_policy_regimes, load_source_policies
+    from cie.domain.events import build_market_context
+    from cie.quant.features import FEATURE_COLUMNS_V2, build_feature_frame_v2
+
+    mkt_df, macro_df = synthetic_market_and_macro
+    policies = load_source_policies(tmp_cie_settings.config_dir)
+    cal = load_calendars(tmp_cie_settings.config_dir)["MCX"]
+    gold = load_instruments(tmp_cie_settings.config_dir)["MCX:GOLD:FRONT_CONTINUOUS"]
+    regimes = load_policy_regimes(tmp_cie_settings.config_dir)
+
+    fdf = build_feature_frame_v2(mkt_df, macro_df, gold, cal, regimes, policies)
+    for col in FEATURE_COLUMNS_V2:
+        assert col in fdf.columns
+
+    ctx = build_market_context(
+        as_of_date=date(2026, 12, 2),
+        commodity="GOLD",
+        expiry_date=date(2026, 12, 4),
+        regimes=regimes,
+        mcx_calendar=cal,
+        active_contract="MCX:GOLD:20261204",
+        opt_pcr_oi=1.35,
+    )
+    assert ctx["tender"]["in_tender_window"] is True
+    assert ctx["tender"]["tender_warning"] is True
+    assert "Put OI Support" in ctx["options_pcr"]["stance"]

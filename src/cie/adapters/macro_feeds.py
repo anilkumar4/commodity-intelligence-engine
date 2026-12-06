@@ -69,6 +69,68 @@ class AlphaVantageFXAdapter(SourceAdapter):
         return rows
 
 
+class FrankfurterFXAdapter(SourceAdapter):
+    """Zero-key ECB reference USD/INR daily rates via Frankfurter API (open-source, ML-legal)."""
+
+    source_id = "frankfurter_fx"
+
+    def fetch_raw(self, start_date: date, end_date: date) -> bytes:
+        base_url = "https://api.frankfurter.app"
+        if start_date >= end_date:
+            url = f"{base_url}/{end_date.isoformat()}"
+        else:
+            url = f"{base_url}/{start_date.isoformat()}..{end_date.isoformat()}"
+        try:
+            with httpx.Client(timeout=20.0, follow_redirects=True) as client:
+                resp = client.get(url, params={"base": "USD", "symbols": "INR"})
+                if resp.status_code >= 500 or resp.status_code == 429:
+                    raise SourceAdapterTransientError(f"Frankfurter HTTP {resp.status_code}")
+                resp.raise_for_status()
+                return resp.content
+        except httpx.HTTPError as exc:
+            raise SourceAdapterTransientError(f"Frankfurter FX failed: {exc}") from exc
+
+    def parse_raw(self, raw_bytes: bytes) -> list[dict[str, Any]]:
+        payload = json.loads(raw_bytes.decode("utf-8"))
+        rates = payload.get("rates", {})
+        rows: list[dict[str, Any]] = []
+        # Single-date response: {"date": "2026-12-04", "rates": {"INR": 84.5}}
+        if "INR" in rates and isinstance(rates["INR"], int | float):
+            obs_date = date.fromisoformat(str(payload["date"])[:10])
+            pub_utc = datetime.combine(obs_date, time(15, 0), tzinfo=UTC)
+            rows.append(
+                {
+                    "macro_id": f"USDINR:{obs_date.isoformat()}",
+                    "series_id": "USDINR_DAILY",
+                    "observation_date": obs_date,
+                    "published_at_utc": pub_utc,
+                    "vintage_id": "v0",
+                    "value": float(rates["INR"]),
+                    "source_id": self.source_id,
+                }
+            )
+            return rows
+
+        # Time-series response: {"rates": {"2026-12-03": {"INR": 84.4}, ...}}
+        for dt_str, vals in sorted(rates.items()):
+            if not isinstance(vals, dict) or "INR" not in vals:
+                continue
+            obs_date = date.fromisoformat(str(dt_str)[:10])
+            pub_utc = datetime.combine(obs_date, time(15, 0), tzinfo=UTC)
+            rows.append(
+                {
+                    "macro_id": f"USDINR:{obs_date.isoformat()}",
+                    "series_id": "USDINR_DAILY",
+                    "observation_date": obs_date,
+                    "published_at_utc": pub_utc,
+                    "vintage_id": "v0",
+                    "value": float(vals["INR"]),
+                    "source_id": self.source_id,
+                }
+            )
+        return rows
+
+
 class USTreasuryYieldAdapter(SourceAdapter):
     """U.S. Dept. of the Treasury Nominal & TIPS Real Yield Curve XML adapter (Public Domain)."""
 
@@ -449,4 +511,72 @@ class WorldBankPinkSheetAdapter(SourceAdapter):
                             "source_id": self.source_id,
                         }
                     )
+        return rows
+
+
+class StooqGlobalBullionAdapter(SourceAdapter):
+    """Zero-key daily COMEX Gold/Silver futures fallback via Stooq CSV (gc.f, si.f)."""
+
+    source_id = "stooq_comex"
+    BASE_URL = "https://stooq.com/q/d/l/"
+
+    def __init__(self, policy: DataSourcePolicy, symbol: str = "gc.f") -> None:
+        super().__init__(policy)
+        self.symbol = symbol.lower()
+
+    def fetch_raw(self, start_date: date, end_date: date) -> bytes:
+        params = {
+            "s": self.symbol,
+            "d1": start_date.strftime("%Y%m%d"),
+            "d2": end_date.strftime("%Y%m%d"),
+            "i": "d",
+        }
+        try:
+            with httpx.Client(
+                timeout=20.0,
+                follow_redirects=True,
+                headers={"User-Agent": "Mozilla/5.0 (compatible; CIE-StageA-Research/1.0)"},
+            ) as client:
+                resp = client.get(self.BASE_URL, params=params)
+                if resp.status_code >= 500 or resp.status_code == 429 or resp.status_code == 403:
+                    raise SourceAdapterTransientError(f"Stooq HTTP {resp.status_code} for {self.symbol}")
+                resp.raise_for_status()
+                text_head = resp.text.lstrip()[:60]
+                if "Date,Open,High,Low,Close" not in text_head:
+                    raise SourceAdapterTransientError(
+                        f"Stooq returned non-CSV response for {self.symbol} (missing header)."
+                    )
+                return resp.content
+        except httpx.HTTPError as exc:
+            raise SourceAdapterTransientError(f"Stooq fetch failed for {self.symbol}: {exc}") from exc
+
+    def parse_raw(self, raw_bytes: bytes) -> list[dict[str, Any]]:
+        text = raw_bytes.decode("utf-8-sig")
+        reader = csv.DictReader(io.StringIO(text))
+        comm = "GOLD" if self.symbol.startswith("gc") else "SILVER"
+        series_id = f"COMEX_{comm}_USD_OZ"
+        rows: list[dict[str, Any]] = []
+        for row in reader:
+            dt_str = (row.get("Date") or "").strip()
+            close_str = (row.get("Close") or "").strip()
+            if not dt_str or not close_str:
+                continue
+            try:
+                obs_date = date.fromisoformat(dt_str[:10])
+                val = float(close_str)
+            except ValueError:
+                continue
+            if val <= 0:
+                continue
+            rows.append(
+                {
+                    "macro_id": f"{series_id}:{obs_date.isoformat()}",
+                    "series_id": series_id,
+                    "observation_date": obs_date,
+                    "published_at_utc": ExchangeCalendar.comex_settlement_utc(obs_date),
+                    "vintage_id": "v0",
+                    "value": val,
+                    "source_id": self.source_id,
+                }
+            )
         return rows

@@ -67,8 +67,8 @@ def synthetic_market_and_macro(tmp_cie_settings: CIESettings) -> tuple[pd.DataFr
         px_s *= float(np.exp(rng.normal(0.0002, 0.011)))
 
         reg = resolve_policy_regime(d, "GOLD", regimes)
-        g_inr = usd_per_oz_to_inr_per_unit(px_g, fx, 10.0, reg.bcd_pct, reg.aidc_pct, reg.igst_pct)
-        s_inr = usd_per_oz_to_inr_per_unit(px_s, fx, 1000.0, reg.bcd_pct, reg.aidc_pct, reg.igst_pct)
+        g_inr = usd_per_oz_to_inr_per_unit(px_g, fx, 10.0, reg.bcd_pct, reg.aidc_pct, igst_pct=0.0)
+        s_inr = usd_per_oz_to_inr_per_unit(px_s, fx, 1000.0, reg.bcd_pct, reg.aidc_pct, igst_pct=0.0)
 
         for comm, inst_id, px in (
             ("GOLD", "MCX:GOLD:FRONT_CONTINUOUS", g_inr),

@@ -11,6 +11,18 @@ sources:
     stale_degrade_days: 0
     stale_block_days: 0
 
+  mcx_marketwatch:
+    provider_name: "MCX India Market Watch (Live Snapshot)"
+    criticality: "primary"
+    access_method: "rest_json"
+    expected_cadence: "daily"
+    allow_ml_training: true
+    allow_commercial_display: false
+    allow_redistribution: false
+    max_requests_per_min: 6
+    stale_degrade_days: 0
+    stale_block_days: 0
+
   angel_smartapi:
     provider_name: "Angel One SmartAPI"
     criticality: "primary_backup"
@@ -34,6 +46,30 @@ sources:
     max_requests_per_min: 30
     stale_degrade_days: 1
     stale_block_days: 3
+
+  stooq_comex:
+    provider_name: "Stooq Global Gold/Silver Futures CSV (gc.f, si.f; Stage-A Zero-Key Fallback)"
+    criticality: "high"
+    access_method: "web_csv"
+    expected_cadence: "daily"
+    allow_ml_training: true
+    allow_commercial_display: false
+    allow_redistribution: false
+    max_requests_per_min: 10
+    stale_degrade_days: 2
+    stale_block_days: 7
+
+  frankfurter_fx:
+    provider_name: "Frankfurter ECB Reference Rates (USD/INR, Zero-Key)"
+    criticality: "high"
+    access_method: "rest_api"
+    expected_cadence: "daily"
+    allow_ml_training: true
+    allow_commercial_display: true
+    allow_redistribution: true
+    max_requests_per_min: 30
+    stale_degrade_days: 3
+    stale_block_days: 7
 
   alpha_fx:
     provider_name: "Alpha Vantage FX_DAILY (USD/INR)"

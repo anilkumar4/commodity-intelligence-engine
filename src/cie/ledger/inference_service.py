@@ -26,6 +26,7 @@ from cie.engine.registry import EngineRegistry, RegisteredEngine
 from cie.engine.spi import EngineArtefact
 from cie.ingestion.quality_gate import QualityGateResult
 from cie.ledger.repository import LedgerRepository
+from cie.quant.features import feature_columns_for_version
 
 
 def fit_and_save_engine(
@@ -138,6 +139,7 @@ def run_daily_tournament_inference(
         "comex_ret_1d_lag",
         "usdinr_ret_5d",
         "domestic_basis_pct",
+        "basis_z20",
         "tips_10y_chg_5d",
         "cftc_mm_net_pct_oi",
         "gold_silver_ratio",
@@ -162,10 +164,11 @@ def run_daily_tournament_inference(
                     artefact: EngineArtefact = pickle.load(fh)
             else:
                 init_state = ApprovalState.CHAMPION if reg_eng.role == EngineRole.CHAMPION else ApprovalState.SHADOW
+                eng_fcols = feature_columns_for_version(reg_eng.engine.capabilities.required_feature_version)
                 mv_id, artefact = fit_and_save_engine(
                     feature_df=df_sorted,
                     reg_engine=reg_eng,
-                    feature_cols=feature_cols,
+                    feature_cols=eng_fcols if all(c in df_sorted.columns for c in eng_fcols) else feature_cols,
                     instrument=instrument,
                     horizon_td=h,
                     artefacts_dir=artefacts_dir,

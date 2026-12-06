@@ -68,14 +68,28 @@ def compute_parity_series(
         df["usdinr"] = float("nan")
 
     parities: list[float] = []
+    retail_parities: list[float] = []
     duties: list[float] = []
+    igsts: list[float] = []
     for _, row in df.iterrows():
         reg = resolve_policy_regime(row["session_date"], instrument.commodity, regimes)
         duties.append(reg.total_customs_pct)
+        igsts.append(reg.igst_pct)
         cx_val = row["comex_usd_oz"]
         fx_val = row["usdinr"]
         if pd.notna(cx_val) and pd.notna(fx_val) and cx_val > 0 and fx_val > 0:
+            # MCX futures & spot quotes are ex-Ahmedabad excluding 3% GST (customs duty only).
             parities.append(
+                usd_per_oz_to_inr_per_unit(
+                    float(cx_val),
+                    float(fx_val),
+                    instrument.unit_grams,
+                    bcd_pct=reg.bcd_pct,
+                    aidc_pct=reg.aidc_pct,
+                    igst_pct=0.0,
+                )
+            )
+            retail_parities.append(
                 usd_per_oz_to_inr_per_unit(
                     float(cx_val),
                     float(fx_val),
@@ -87,8 +101,11 @@ def compute_parity_series(
             )
         else:
             parities.append(float("nan"))
+            retail_parities.append(float("nan"))
 
     df["customs_duty_pct"] = duties
     df["calculated_parity_inr"] = parities
+    df["retail_parity_incl_gst_inr"] = retail_parities
+    df["est_retail_incl_gst_inr"] = df["settlement"].astype(float) * (1.0 + pd.Series(igsts, index=df.index))
     df["domestic_basis_pct"] = (df["settlement"] - df["calculated_parity_inr"]) / df["calculated_parity_inr"]
     return df

@@ -188,6 +188,7 @@ def test_e2e005_streamlit_ui_smoke(tmp_cie_settings, synthetic_market_and_macro,
 
     api_client = TestClient(create_app(tmp_cie_settings))
     orig_get = httpx.Client.get
+    orig_post = httpx.Client.post
 
     def _mock_get(self_client, url: str, params=None, **kwargs):
         if isinstance(self_client, TestClient):
@@ -195,15 +196,34 @@ def test_e2e005_streamlit_ui_smoke(tmp_cie_settings, synthetic_market_and_macro,
         rel = url.replace("http://127.0.0.1:8000", "")
         return api_client.get(rel, params=params)
 
+    def _mock_post(self_client, url: str, json=None, **kwargs):
+        if isinstance(self_client, TestClient):
+            return orig_post(self_client, url, json=json, **kwargs)
+        rel = url.replace("http://127.0.0.1:8000", "")
+        return api_client.post(rel, json=json)
+
     monkeypatch.setattr(httpx.Client, "get", _mock_get)
+    monkeypatch.setattr(httpx.Client, "post", _mock_post)
     app_path = Path("src/cie/ui/app.py").resolve()
     at = AppTest.from_file(app_path).run(timeout=20)
     assert not at.exception
     assert any("Observed MCX Settlement" in m.label for m in at.metric)
+    assert len(at.echarts_chart) >= 1
 
-    # Also test switching to Screen 2 (Forecast Detail), Screen 3 (Scorecard), Screen 4 (Data Health)
-    for label in ("2. Forecast Detail & Drivers", "3. Model Scorecard & Ledger", "4. Data & Pipeline Health"):
-        at.sidebar.radio[0].set_value(label).run(timeout=20)
+    # Switch Overview chart mode to OHLC Candlesticks + Indicators
+    at.segmented_control(key="overview_chart_mode").set_value("candles").run(timeout=20)
+    assert not at.exception
+    assert len(at.echarts_chart) >= 1
+
+    # Switch across all remaining pages in st.navigation
+    for page_rel in (
+        "app_pages/live_data.py",
+        "app_pages/strategy_lab.py",
+        "app_pages/drivers.py",
+        "app_pages/scorecard.py",
+        "app_pages/diagnostics.py",
+    ):
+        at.switch_page(page_rel).run(timeout=20)
         assert not at.exception
 
 

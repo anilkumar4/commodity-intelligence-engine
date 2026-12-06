@@ -45,6 +45,19 @@ FEATURE_COLUMNS_V1: list[str] = [
     "frb_ip_yoy",
 ]
 
+FEATURE_COLUMNS_V2: list[str] = FEATURE_COLUMNS_V1 + [
+    "breakeven_10y",
+    "breakeven_chg_5d",
+    "rsi_14",
+    "macd_hist",
+    "atr_14_pct",
+    "bb_pct_b",
+    "gsr_ret_5d",
+    "mcx_opt_pcr_oi",
+    "festive_demand_window",
+    "policy_duty_shock",
+]
+
 
 def _asof_join_series(
     df: pd.DataFrame,
@@ -241,3 +254,60 @@ def build_feature_frame_v1(
         df[f"target_date_{h}d"] = df["session_date"].shift(-h)
 
     return df
+
+
+def build_feature_frame_v2(
+    market_df: pd.DataFrame,
+    macro_df: pd.DataFrame,
+    instrument: InstrumentSpec,
+    calendar: ExchangeCalendar,
+    regimes: list[PolicyRegime],
+    policies: dict[str, DataSourcePolicy],
+) -> pd.DataFrame:
+    """Build PIT `feature_set = v2` extending v1 with technicals, breakeven inflation, options PCR & seasonality."""
+    df = build_feature_frame_v1(market_df, macro_df, instrument, calendar, regimes, policies)
+    if df.empty:
+        return df
+
+    from cie.quant.indicators import atr, bollinger_bands, macd, rsi
+
+    # Zero-cost derived US breakeven inflation (Nominal 10Y - TIPS 10Y Real)
+    df["breakeven_10y"] = (df["ust_10y"] - df["tips_10y_real"]).fillna(0.0)
+    df["breakeven_chg_5d"] = (df["breakeven_10y"] - df["breakeven_10y"].shift(5)).fillna(0.0)
+
+    # Technical momentum, volatility & band positioning (strictly trailing causal)
+    close_s = df["settlement"].astype(float)
+    high_s = df["high"].astype(float)
+    low_s = df["low"].astype(float)
+    df["rsi_14"] = rsi(close_s, 14)
+    df["macd_hist"] = macd(close_s, 12, 26, 9)[2] / close_s.replace(0.0, np.nan)
+    df["macd_hist"] = df["macd_hist"].fillna(0.0)
+    df["atr_14_pct"] = (atr(high_s, low_s, close_s, 14) / close_s.replace(0.0, np.nan)).fillna(0.0)
+    bb_u, _, bb_l = bollinger_bands(close_s, 20, 2.0)
+    bb_span = (bb_u - bb_l).replace(0.0, np.nan)
+    df["bb_pct_b"] = ((close_s - bb_l) / bb_span).clip(-0.5, 1.5).fillna(0.5)
+
+    # Cross-metal Gold/Silver momentum
+    gsr_s = df["gold_silver_ratio"].replace(0.0, np.nan)
+    df["gsr_ret_5d"] = np.log(gsr_s / gsr_s.shift(5)).replace([np.inf, -np.inf], np.nan).fillna(0.0)
+
+    # MCX Options Put-Call Ratio (PIT joined via published_at_utc <= as_of_utc)
+    if macro_df.empty:
+        df["mcx_opt_pcr_oi"] = 1.0
+    else:
+        pcr_sid = f"MCX_OPT_PCR_OI_{instrument.commodity}"
+        df = _asof_join_series(df, macro_df, pcr_sid, "mcx_opt_pcr_oi", policies)
+        df.loc[df["mcx_opt_pcr_oi"] == 0.0, "mcx_opt_pcr_oi"] = 1.0
+
+    # Seasonal Indian demand (Oct-Nov Dhanteras/Diwali, Apr-May Akshaya Tritiya)
+    s_dates = pd.to_datetime(df["session_date"])
+    df["festive_demand_window"] = s_dates.dt.month.isin([4, 5, 10, 11]).astype(float)
+
+    # Customs duty regime change shock within trailing 20 sessions
+    duty_series = df["customs_duty_pct"].astype(float)
+    df["policy_duty_shock"] = (duty_series.diff().abs().rolling(20, min_periods=1).max() > 0.001).astype(float)
+    return df
+
+
+def feature_columns_for_version(version: str) -> list[str]:
+    return FEATURE_COLUMNS_V2 if version == "v2" else FEATURE_COLUMNS_V1

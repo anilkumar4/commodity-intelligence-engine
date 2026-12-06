@@ -57,27 +57,29 @@ cie doctor
 
 ---
 
-## 3. Launching the API & 4-Screen Research UI
+## 3. Launching the API & 6-Page Research Workbench UI
 
 Open **two PowerShell terminals** with `.venv` activated:
 
-**Terminal 1 — FastAPI Read-Only Service (`127.0.0.1:8000`):**
+**Terminal 1 — FastAPI Research & Orchestration Service (`127.0.0.1:8000`):**
 ```powershell
 .\.venv\Scripts\Activate.ps1
 uvicorn cie.api.main:app --host 127.0.0.1 --port 8000
 ```
 
-**Terminal 2 — Streamlit 4-Screen Workbench (`127.0.0.1:8501`):**
+**Terminal 2 — Streamlit 6-Page Research Workbench (`127.0.0.1:8501`):**
 ```powershell
 .\.venv\Scripts\Activate.ps1
 streamlit run src/cie/ui/app.py --server.port 8501
 ```
 
 Open `http://127.0.0.1:8501` in your browser:
-- **1. Overview Dashboard:** `1D / 5D / 20D` forecast cards (`P50` + Nominal `80%` Interval), `Observed MCX` vs. `Calculated COMEX-INR Parity`, shaded forecast fan chart, and Top Drivers.
-- **2. Forecast Detail & Drivers:** Forecast ID, Git SHA, Snapshot Diff vs. prior day, and correlation attribution disclaimer.
-- **3. Model Scorecard & Ledger:** Walk-forward holdout vs. Live Champion/Shadow/Random-Walk tournament metrics + CSV export.
-- **4. Data & Pipeline Health:** Source licensing tags, ingestion runs, quality alerts, `GET /v1/diagnostics` checks, and `GET /v1/defects` open defect list.
+- **1. Overview & signal:** Quickstart onboarding when empty, Tender Period & CBIC duty banners (`Ex-GST` MCX settlement vs `~Incl. 3% GST` physical retail note), non-advisory **Research Signal & Bias Summary**, switchable **80% Forecast Fan** or **TradingView-style 2-Pane OHLC Candlesticks + Indicators** (`EMA`, `SMA`, `Bollinger`, `SuperTrend`, `RSI`, `MACD`, `ATR`, custom Pine-style formulas), and **All-Tier MCX Lot & Margin Calculator** (`GOLD` to `GOLDPETAL`, `SILVER` to `SILVERMIC`).
+- **2. Live data & pipeline:** One-click runtime live extraction (`POST /v1/actions/extract-live`), official MCX Bhavcopy CSV uploader (`POST /v1/actions/upload-mcx-csv`, automatically extracting `FUTCOM` prices and `OPTFUT` Put-Call Ratio), walk-forward backtests (`POST /v1/actions/backtest`), full pipeline refresh (`POST /v1/actions/run-pipeline`), and 420-day demo seeding (`POST /v1/actions/demo-seed`).
+- **3. Strategy & indicator lab:** Custom Pine-like AST rule builder and preset backtester (`POST /v1/actions/strategy-backtest`) with causal `t-1` execution, MCX transaction costs (`bps/leg`), buy/sell markers on OHLC candlesticks, Sharpe/Sortino/Drawdown metrics, and equity curve vs. Buy & Hold.
+- **4. Forecast drivers:** Signed horizontal ECharts contribution chart, prior-vs-current input diffs, and matured outcome comparison.
+- **5. Models & performance:** Architecture & hyperparameter explorer for all 7 engines (including `hgb_quantile_m4` on `feature_set=v2`), **day-by-day directional accuracy & 80% interval coverage charts**, Brier score, **15-day chronological replay live scoring**, Promote/Rollback governance, and immutable ledger CSV export.
+- **6. Health & defects:** Source licensing & cadence table, `GET /v1/diagnostics` checks, `GET /v1/defects` list, and one-click defect resolution.
 
 *(Or run both services via Docker Compose: `docker compose up --build`.)*
 
@@ -85,8 +87,8 @@ Open `http://127.0.0.1:8501` in your browser:
 
 ## 4. Running with Live Stage-A Sources & Daily Schedule
 
-1. Fill keys in `.env` (`ALPHAVANTAGE_API_KEY`, `DATABENTO_API_KEY`, `BLS_API_KEY`, optional `ANGEL_SMARTAPI_KEY`). Public-domain feeds (**U.S. Treasury XML**, **FRB H.10/G.17**, **CFTC COT `72hh-3qpy`**, **World Bank Pink Sheet**) run without keys.
-2. Backfill downloaded MCX Bhavcopy CSV files directly into the immutable `data/raw/` archive:
+1. Fill optional keys in `.env` (`ALPHAVANTAGE_API_KEY`, `DATABENTO_API_KEY`, `BLS_API_KEY`, optional `ANGEL_SMARTAPI_KEY`). Zero-key public feeds (**Frankfurter ECB USD/INR**, **U.S. Treasury Nominal + TIPS XML**, **FRB H.10/G.17**, **CFTC COT `72hh-3qpy`**, **World Bank Pink Sheet**, plus best-effort **MCX Market Watch** JSON snapshot) run without keys from either CLI (`cie ingest`) or **Live data & pipeline** in the UI.
+2. If automated MCX Market Watch is unavailable after hours or gated by MCX bot checks, upload an official MCX Bhavcopy CSV in **Live data & pipeline** or backfill via CLI:
    ```powershell
    cie ingest --backfill-file .\path\to\mcx_bhavcopy.csv --source-id mcx_bhavcopy
    ```
