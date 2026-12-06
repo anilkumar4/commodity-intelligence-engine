@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from datetime import UTC, datetime
 from typing import Any
 
+import httpx
 import numpy as np
 import pandas as pd
 import structlog
@@ -26,7 +28,7 @@ from cie.config import (
 )
 from cie.domain.events import build_market_context
 from cie.domain.models import EngineRole, QualityStatus
-from cie.domain.units import compute_physical_purity_breakdown
+from cie.domain.units import compute_physical_purity_breakdown, usd_per_oz_to_inr_per_unit
 from cie.engine.metadata import get_engine_metadata
 from cie.engine.registry import EngineRegistry
 from cie.ingestion.quality_gate import QualityGate
@@ -179,6 +181,7 @@ def create_app(settings: CIESettings | None = None) -> FastAPI:
     repo.sync_data_sources(policies)
 
     series_cache: dict[tuple[str, int, int, bool], pd.DataFrame] = {}
+    spot_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
     def _load_continuous_series(instrument_id: str, include_indicators: bool = False) -> pd.DataFrame:
         if not store.market_parquet.exists():
@@ -453,11 +456,65 @@ def create_app(settings: CIESettings | None = None) -> FastAPI:
                 ),
             }
 
+        global_spot_parity: dict[str, Any] | None = None
+        if not os.environ.get("PYTEST_CURRENT_TEST"):
+            now_ts = time.monotonic()
+            cached_spot = spot_cache.get(inst.commodity)
+            if cached_spot and (now_ts - cached_spot[0]) < 60.0:
+                global_spot_parity = cached_spot[1]
+            else:
+                usdinr_val: float | None = None
+                if store.macro_parquet.exists():
+                    macro_df = pd.read_parquet(store.macro_parquet)
+                    fx_sub = macro_df[macro_df["series_id"] == "USDINR_DAILY"].sort_values("observation_date")
+                    if not fx_sub.empty:
+                        usdinr_val = float(fx_sub.iloc[-1]["value"])
+                if usdinr_val and usdinr_val > 0:
+                    sym = "XAU" if inst.commodity == "GOLD" else "XAG"
+                    try:
+                        with httpx.Client(timeout=2.5, follow_redirects=True) as http_client:
+                            sresp = http_client.get(f"https://api.gold-api.com/price/{sym}")
+                            if sresp.status_code == 200:
+                                sdata = sresp.json()
+                                spot_usd = float(sdata.get("price") or 0.0)
+                                if spot_usd > 0:
+                                    reg_now = resolve_policy_regime(datetime.now(UTC).date(), inst.commodity, regimes)
+                                    landed_ex_gst = usd_per_oz_to_inr_per_unit(
+                                        spot_usd,
+                                        usdinr_val,
+                                        inst.unit_grams,
+                                        reg_now.bcd_pct,
+                                        reg_now.aidc_pct,
+                                        igst_pct=0.0,
+                                    )
+                                    landed_incl_gst = landed_ex_gst * (1.0 + reg_now.igst_pct)
+                                    spot_entry: dict[str, Any] = {
+                                        "symbol": sym,
+                                        "spot_usd_oz": round(spot_usd, 2),
+                                        "usdinr": round(usdinr_val, 2),
+                                        "customs_duty_pct": round((reg_now.bcd_pct + reg_now.aidc_pct) * 100.0, 2),
+                                        "landed_ex_gst_inr": round(landed_ex_gst, 2),
+                                        "landed_incl_gst_inr": round(landed_incl_gst, 2),
+                                        "updated_at": str(sdata.get("updatedAt") or ""),
+                                        "source": "Live Global Spot (gold-api.com) × Frankfurter USD/INR + CBIC Duty",
+                                        "breakdown": compute_physical_purity_breakdown(
+                                            inst.commodity,
+                                            landed_ex_gst,
+                                            base_purity_ppt=999.0,
+                                            igst_pct=reg_now.igst_pct,
+                                        ),
+                                    }
+                                    spot_cache[inst.commodity] = (now_ts, spot_entry)
+                                    global_spot_parity = spot_entry
+                    except (httpx.HTTPError, ValueError, TypeError):
+                        pass
+
         return {
             "instrument_id": instrument_id,
             "commodity": inst.commodity,
             "igst_pct": round(igst_pct * 100.0, 2),
             "live_ibja": live_ibja,
+            "global_spot_parity": global_spot_parity,
             "mcx_derived": mcx_derived,
             "note": (
                 "Physical bullion rates without jewelry making charges. "

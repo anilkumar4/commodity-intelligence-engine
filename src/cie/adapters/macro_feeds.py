@@ -5,8 +5,9 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 import xml.etree.ElementTree as ET
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 import httpx
@@ -302,14 +303,14 @@ class ComexDatabentoAdapter(SourceAdapter):
 
 
 class FRBH10Adapter(SourceAdapter):
-    """Federal Reserve Board H.10 Broad US Dollar Index & FX CSV adapter (Public Domain)."""
+    """Federal Reserve Board H.10 Broad US Dollar Index adapter (Public Domain)."""
 
     source_id = "frb_h10"
-    URL = "https://www.federalreserve.gov/releases/h10/Summary/indexb_b.txt"
+    URL = "https://www.federalreserve.gov/releases/h10/summary/jrxwtfb_nb.htm"
 
     def fetch_raw(self, start_date: date, end_date: date) -> bytes:
         try:
-            with httpx.Client(timeout=25.0) as client:
+            with httpx.Client(timeout=25.0, follow_redirects=True) as client:
                 resp = client.get(self.URL)
                 if resp.status_code >= 500 or resp.status_code == 429:
                     raise SourceAdapterTransientError(f"FRB H.10 HTTP {resp.status_code}")
@@ -318,20 +319,65 @@ class FRBH10Adapter(SourceAdapter):
         except httpx.HTTPError as exc:
             raise SourceAdapterTransientError(f"FRB H.10 fetch failed: {exc}") from exc
 
-    def parse_raw(self, raw_bytes: bytes) -> list[dict[str, Any]]:
-        text = raw_bytes.decode("utf-8-sig")
-        reader = csv.DictReader(io.StringIO(text))
-        rows: list[dict[str, Any]] = []
-        for row in reader:
-            dt_str = (row.get("date") or row.get("Time Period") or "").strip()
-            val_str = (row.get("DTWEXBGS") or row.get("value") or "").strip()
-            if not dt_str or not val_str or val_str in {"ND", "NA", "."}:
+    @staticmethod
+    def _parse_h10_date(dt_str: str) -> date | None:
+        dt_clean = dt_str.strip()
+        for fmt in ("%d-%b-%y", "%d-%b-%Y"):
+            try:
+                return datetime.strptime(dt_clean.title(), fmt).date()
+            except ValueError:
                 continue
-            obs_date = date.fromisoformat(dt_str[:10])
+        try:
+            return date.fromisoformat(dt_clean[:10])
+        except ValueError:
+            return None
+
+    def parse_raw(self, raw_bytes: bytes) -> list[dict[str, Any]]:
+        text = raw_bytes.decode("utf-8-sig", errors="replace")
+        obs_pairs: list[tuple[date, float]] = []
+
+        if "<tr" in text.lower():
+            for dt_raw, val_raw in re.findall(
+                r"<tr[^>]*>\s*<t[hd][^>]*>\s*([^<]+?)\s*</t[hd]>\s*<t[hd][^>]*>\s*([^<]+?)\s*</t[hd]>",
+                text,
+                flags=re.IGNORECASE,
+            ):
+                val_s = val_raw.strip()
+                if not val_s or val_s in {"ND", "NA", "."}:
+                    continue
+                obs_dt = self._parse_h10_date(dt_raw)
+                if obs_dt is None:
+                    continue
+                try:
+                    obs_pairs.append((obs_dt, float(val_s)))
+                except ValueError:
+                    continue
+        elif "," in text.splitlines()[0] if text.strip() else False:
+            reader = csv.DictReader(io.StringIO(text))
+            for row in reader:
+                dt_str = (row.get("date") or row.get("Time Period") or "").strip()
+                val_str = (row.get("DTWEXBGS") or row.get("value") or "").strip()
+                if not dt_str or not val_str or val_str in {"ND", "NA", "."}:
+                    continue
+                obs_dt = self._parse_h10_date(dt_str)
+                if obs_dt is None:
+                    continue
+                try:
+                    obs_pairs.append((obs_dt, float(val_str)))
+                except ValueError:
+                    continue
+        else:
+            for line in text.splitlines():
+                m = re.match(r"^\s*(\d{1,2}-[A-Za-z]{3}-\d{2,4})\s+([0-9]+(?:\.[0-9]+)?)\s*$", line)
+                if m:
+                    obs_dt = self._parse_h10_date(m.group(1))
+                    if obs_dt is not None:
+                        obs_pairs.append((obs_dt, float(m.group(2))))
+
+        rows: list[dict[str, Any]] = []
+        for obs_date, val in obs_pairs:
             # H.10 publishes weekly on Monday ~21:15 UTC covering prior week
             days_to_mon = (7 - obs_date.weekday()) % 7 or 7
-            from datetime import timedelta
-
             pub_date = obs_date + timedelta(days=days_to_mon)
             pub_utc = datetime.combine(pub_date, time(21, 15), tzinfo=UTC)
             rows.append(
@@ -341,7 +387,7 @@ class FRBH10Adapter(SourceAdapter):
                     "observation_date": obs_date,
                     "published_at_utc": pub_utc,
                     "vintage_id": "v0",
-                    "value": float(val_str),
+                    "value": float(val),
                     "source_id": self.source_id,
                 }
             )
@@ -352,12 +398,12 @@ class FRBG17Adapter(SourceAdapter):
     """Federal Reserve Board G.17 Industrial Production CSV adapter (Silver industrial demand proxy)."""
 
     source_id = "frb_g17"
+    URL = "https://www.federalreserve.gov/releases/g17/related_data/US3_IP.csv"
 
     def fetch_raw(self, start_date: date, end_date: date) -> bytes:
-        url = "https://www.federalreserve.gov/releases/g17/ipdisk/ip_sa.csv"
         try:
-            with httpx.Client(timeout=25.0) as client:
-                resp = client.get(url)
+            with httpx.Client(timeout=25.0, follow_redirects=True) as client:
+                resp = client.get(self.URL)
                 if resp.status_code >= 500 or resp.status_code == 429:
                     raise SourceAdapterTransientError(f"FRB G.17 HTTP {resp.status_code}")
                 resp.raise_for_status()
@@ -367,21 +413,41 @@ class FRBG17Adapter(SourceAdapter):
 
     def parse_raw(self, raw_bytes: bytes) -> list[dict[str, Any]]:
         text = raw_bytes.decode("utf-8-sig")
-        reader = csv.DictReader(io.StringIO(text))
+        lines = text.splitlines()
         parsed: list[tuple[date, float]] = []
-        for row in reader:
-            dt_str = (row.get("observation_date") or row.get("date") or "").strip()
-            val_str = (row.get("INDPRO") or row.get("B50001") or row.get("value") or "").strip()
-            if not dt_str or not val_str or val_str in {"ND", "NA", "."}:
-                continue
-            parsed.append((date.fromisoformat(dt_str[:10]), float(val_str)))
+
+        header_idx = next((i for i, ln in enumerate(lines) if ln.startswith("INDICATOR,")), None)
+        if header_idx is not None:
+            reader = csv.DictReader(io.StringIO("\n".join(lines[header_idx:])))
+            for row in reader:
+                if (row.get("INDICATOR") or "").strip() != "AIP_SA_IX":
+                    continue
+                for col, val_str in row.items():
+                    if not col or not re.match(r"^\d{4}-\d{2}$", col.strip()):
+                        continue
+                    v_clean = (val_str or "").strip()
+                    if not v_clean or v_clean in {"ND", "NA", "."}:
+                        continue
+                    try:
+                        yr, mo = map(int, col.strip().split("-"))
+                        parsed.append((date(yr, mo, 1), float(v_clean)))
+                    except ValueError:
+                        continue
+                break
+        else:
+            reader = csv.DictReader(io.StringIO(text))
+            for row in reader:
+                dt_str = (row.get("observation_date") or row.get("date") or "").strip()
+                val_str = (row.get("INDPRO") or row.get("B50001") or row.get("value") or "").strip()
+                if not dt_str or not val_str or val_str in {"ND", "NA", "."}:
+                    continue
+                parsed.append((date.fromisoformat(dt_str[:10]), float(val_str)))
+
         parsed.sort(key=lambda x: x[0])
         rows: list[dict[str, Any]] = []
         for idx, (obs_date, val) in enumerate(parsed):
             yoy = (val / parsed[idx - 12][1] - 1.0) * 100.0 if idx >= 12 and parsed[idx - 12][1] > 0 else 0.0
             # G.17 monthly IP releases mid-following-month (~45 days lag conservatively)
-            from datetime import timedelta
-
             pub_utc = datetime.combine(obs_date + timedelta(days=45), time(14, 15), tzinfo=UTC)
             rows.append(
                 {
@@ -434,9 +500,13 @@ class BLSMacroAdapter(SourceAdapter):
             period = str(item.get("period", ""))
             if not period.startswith("M") or period == "M13":
                 continue
-            yr = int(item["year"])
-            mo = int(period[1:])
-            obs_pts.append((date(yr, mo, 1), float(item["value"])))
+            try:
+                yr = int(item["year"])
+                mo = int(period[1:])
+                val = float(item["value"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            obs_pts.append((date(yr, mo, 1), val))
         obs_pts.sort(key=lambda x: x[0])
         rows: list[dict[str, Any]] = []
         from datetime import timedelta
@@ -541,8 +611,13 @@ class StooqGlobalBullionAdapter(SourceAdapter):
                 if resp.status_code >= 500 or resp.status_code == 429 or resp.status_code == 403:
                     raise SourceAdapterTransientError(f"Stooq HTTP {resp.status_code} for {self.symbol}")
                 resp.raise_for_status()
-                text_head = resp.text.lstrip()[:60]
+                text_head = resp.text.lstrip()[:200]
                 if "Date,Open,High,Low,Close" not in text_head:
+                    if "requires javascript" in text_head.lower() or "<html" in text_head.lower():
+                        raise SourceAdapterTransientError(
+                            f"Stooq blocked automated CSV fetch for {self.symbol} (anti-bot JS gate); "
+                            "set DATABENTO_API_KEY in .env for live COMEX EOD."
+                        )
                     raise SourceAdapterTransientError(
                         f"Stooq returned non-CSV response for {self.symbol} (missing header)."
                     )

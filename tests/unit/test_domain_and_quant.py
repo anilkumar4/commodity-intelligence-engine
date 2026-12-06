@@ -334,3 +334,47 @@ def test_ut016_physical_purity_breakdown_and_ibja_parser(tmp_cie_settings) -> No
     assert parsed[0]["gold_999_10g"] == pytest.approx(125750.0)
     assert parsed[0]["gold_916_10g"] == pytest.approx(115180.0)
     assert parsed[0]["silver_999_1kg"] == pytest.approx(151276.0)
+
+
+def test_ut017_live_adapter_real_formats(tmp_cie_settings) -> None:
+    import json as _json
+
+    from cie.adapters import BLSMacroAdapter, FRBG17Adapter, FRBH10Adapter
+
+    policies = load_source_policies(tmp_cie_settings.config_dir)
+
+    h10_html = (
+        b"<table><tr><th>26-NOV-26</th><td>ND</td></tr>"
+        b"<tr><th>27-NOV-26</th><td>123.9881</td></tr></table>"
+    )
+    h10_rows = FRBH10Adapter(policies["frb_h10"]).parse_raw(h10_html)
+    assert len(h10_rows) == 1
+    assert h10_rows[0]["observation_date"] == date(2026, 11, 27)
+    assert h10_rows[0]["value"] == pytest.approx(123.9881)
+
+    g17_csv = (
+        b"DATASTRUCTURE,IMF:ECOFIN_DSD(1.0)\n"
+        b"INDICATOR,INDICATOR Name,Base_Per,2025-01,2025-02,2025-03,2025-04,2025-05,2025-06,"
+        b"2025-07,2025-08,2025-09,2025-10,2025-11,2025-12,2026-01\n"
+        b"AIP_SA_IX,Industrial Production,2017=100,100,100,100,100,100,100,100,100,100,100,100,100,102.5\n"
+    )
+    g17_rows = FRBG17Adapter(policies["frb_g17"]).parse_raw(g17_csv)
+    assert len(g17_rows) == 13
+    assert g17_rows[-1]["observation_date"] == date(2026, 1, 1)
+    assert g17_rows[-1]["value"] == pytest.approx(2.5)
+
+    bls_json = _json.dumps(
+        {
+            "Results": {
+                "series": [
+                    {
+                        "data": [{"year": "2025", "period": "M10", "value": "-"}]
+                        + [{"year": "2025", "period": "M11", "value": "300.0"}]
+                    }
+                ]
+            }
+        }
+    ).encode("utf-8")
+    bls_rows = BLSMacroAdapter(policies["bls_macro"]).parse_raw(bls_json)
+    assert len(bls_rows) == 1
+    assert bls_rows[0]["observation_date"] == date(2025, 11, 1)

@@ -61,6 +61,112 @@ if ctx_code == 200 and isinstance(ctx, dict):
         st.badge(str(season_info.get("label", "Seasonal context")), icon=":material/calendar_month:", color="violet")
         st.badge(str(pcr_info.get("stance", "Options PCR")), icon=":material/candlestick_chart:", color="gray")
 
+orig_code, orig = api_get("/v1/data-origin")
+data_origin_mode = str(orig.get("mode", "")) if (orig_code == 200 and isinstance(orig, dict)) else ""
+is_demo_mcx = data_origin_mode in {"SYNTHETIC_DEMO", "HYBRID_DEMO_PLUS_LIVE"}
+
+# Top Live India Market Price Strip (Real IBJA Physical + 24/7 Global Spot Parity)
+phys_code, phys = api_get(f"/v1/physical-rates/{instrument_id}")
+if phys_code != 200:
+    st.warning(
+        f"Live IBJA & physical rates unavailable: {phys.get('detail', phys) if isinstance(phys, dict) else phys}",
+        icon=":material/warning:",
+    )
+elif isinstance(phys, dict):
+    with st.container(border=True):
+        c_ph_hdr, c_ph_btn = st.columns([3, 1], vertical_alignment="bottom")
+        with c_ph_hdr:
+            render_card_header(
+                "Live India bullion market prices (IBJA 24K/22K/999 + Global Spot Parity · zero making charges)",
+                phys.get("note", ""),
+            )
+        with c_ph_btn:
+            if st.button(
+                "Fetch live IBJA rates",
+                icon=":material/currency_rupee:",
+                key="btn_fetch_ibja_overview",
+                width="stretch",
+            ):
+                with st.spinner("Fetching live official IBJA physical rates from ibjarates.com..."):
+                    ic, ir = api_post("/v1/actions/fetch-ibja", {})
+                if ic == 200 and isinstance(ir, dict) and ir.get("status") == "SUCCESS":
+                    st.success(f"Updated live IBJA physical rates ({ir.get('rows_upserted', 0)} days archived).")
+                    st.rerun()
+                else:
+                    st.error(f"IBJA fetch failed: {ir}")
+
+        live_ibja = phys.get("live_ibja")
+        gspot = phys.get("global_spot_parity")
+        mcx_der = phys.get("mcx_derived")
+
+        top_cards: list[tuple[str, str, str]] = []
+        is_gold = phys.get("commodity") == "GOLD"
+        if live_ibja and live_ibja.get("breakdown"):
+            st.badge(
+                f"Official IBJA Close ({live_ibja['session_date']})",
+                icon=":material/verified:",
+                color="green",
+            )
+            ibja_rows = live_ibja["breakdown"]
+            if is_gold:
+                for ppt, label in ((999, "IBJA 24K Gold (999)"), (916, "IBJA 22K Gold (916)")):
+                    row_m = next((r for r in ibja_rows if r.get("fineness_ppt") == ppt), None)
+                    if row_m:
+                        top_cards.append(
+                            (
+                                label,
+                                f"₹{row_m['ex_gst_per_10g']:,.0f} / 10g",
+                                f"Ex-GST · ₹{row_m['incl_gst_per_10g']:,.0f} incl. 3% GST",
+                            )
+                        )
+            else:
+                for ppt, label in ((999, "IBJA Silver (999)"), (925, "IBJA Sterling (925)")):
+                    row_m = next((r for r in ibja_rows if r.get("fineness_ppt") == ppt), None)
+                    if row_m:
+                        top_cards.append(
+                            (
+                                label,
+                                f"₹{row_m['ex_gst_per_1kg']:,.0f} / kg",
+                                f"Ex-GST · ₹{row_m['incl_gst_per_1kg']:,.0f} incl. 3% GST",
+                            )
+                        )
+
+        if gspot:
+            unit_lbl = "10g" if is_gold else "kg"
+            top_cards.append(
+                (
+                    f"Live Global Spot Parity ({gspot['symbol']} ${gspot['spot_usd_oz']:,.1f}/oz)",
+                    f"₹{gspot['landed_ex_gst_inr']:,.0f} / {unit_lbl}",
+                    f"FX ₹{gspot['usdinr']:.2f} + {gspot['customs_duty_pct']}% duty · "
+                    f"₹{gspot['landed_incl_gst_inr']:,.0f} incl. 3% GST",
+                )
+            )
+
+        if top_cards:
+            with st.grid(min(3, len(top_cards)), gap="small"):
+                for title, val, sub in top_cards:
+                    st.metric(title, val, delta=sub, delta_color="off", border=True)
+
+        if live_ibja and live_ibja.get("breakdown"):
+            with st.expander("View full 24K · 22K · 18K / Silver 999 · 925 purity table (zero making charges)"):
+                st.dataframe(
+                    pd.DataFrame(live_ibja["breakdown"]),
+                    hide_index=True,
+                    width="stretch",
+                    alt=f"Live IBJA official physical {phys.get('commodity')} purity breakdown without making charges.",
+                )
+        elif mcx_der and mcx_der.get("breakdown"):
+            st.caption(
+                f"MCX-derived physical purity estimate (from MCX {mcx_der['session_date']} settlement "
+                f"₹{mcx_der['mcx_settlement_ex_gst']:,.1f} Ex-GST; click Fetch live IBJA rates for official spot)."
+            )
+            st.dataframe(
+                pd.DataFrame(mcx_der["breakdown"]),
+                hide_index=True,
+                width="stretch",
+                alt=f"MCX-derived {phys.get('commodity')} 24K/22K/18K or 999/925 purity table without making charges.",
+            )
+
 if not series_rows and not horizon_payloads:
     with st.container(border=True):
         render_card_header(
@@ -106,6 +212,16 @@ latest_mkt = series_rows[-1] if series_rows else {}
 quote_unit = str(mkt.get("quote_unit", "INR")) if isinstance(mkt, dict) else "INR"
 active_fc = horizon_payloads.get(horizon_td)
 
+if is_demo_mcx and series_rows:
+    st.warning(
+        "MCX futures chart and forecasts below are using Synthetic Demo Seed prices "
+        f"(latest simulated bar: {float(latest_mkt.get('settlement', 0)):,.0f} {quote_unit}), "
+        "not real MCX settlements. Live IBJA / Global Spot cards above show real market prices. "
+        "Upload an official MCX Bhavcopy CSV on Live data & pipeline (or re-seed 2026 demo history) "
+        "to align MCX futures.",
+        icon=":material/science:",
+    )
+
 # 1. Research Signal & Bias Card
 with st.container(border=True):
     render_card_header(
@@ -145,7 +261,12 @@ with st.container(border=True):
         with st.grid(4, gap="small"):
             obs_px = float(latest_mkt.get("settlement", active_fc["ref_price"]))
             retail_gst = latest_mkt.get("est_retail_incl_gst_inr")
-            gst_delta = f"Ex-GST · ~₹{float(retail_gst):,.0f} incl. 3% GST" if retail_gst else "Ex-GST exchange quote"
+            prefix = "Synthetic Demo · " if is_demo_mcx else ""
+            gst_delta = (
+                f"{prefix}Ex-GST · ~₹{float(retail_gst):,.0f} incl. 3% GST"
+                if retail_gst
+                else f"{prefix}Ex-GST exchange quote"
+            )
             st.metric(
                 "Observed MCX Settlement",
                 f"{obs_px:,.1f} {quote_unit}",
@@ -554,81 +675,6 @@ if series_rows:
                         border=True,
                     )
                 st.caption(risk["note"])
-
-# 5. India Physical Bullion Rates (24K, 22K, 18K Gold & 999/925 Silver — Zero Making Charges)
-phys_code, phys = api_get(f"/v1/physical-rates/{instrument_id}")
-if phys_code != 200:
-    st.warning(
-        f"Physical 24K/22K & IBJA rates unavailable: {phys.get('detail', phys) if isinstance(phys, dict) else phys}",
-        icon=":material/warning:",
-    )
-elif isinstance(phys, dict):
-    with st.container(border=True):
-        c_ph_hdr, c_ph_btn = st.columns([3, 1], vertical_alignment="bottom")
-        with c_ph_hdr:
-            render_card_header(
-                "India physical bullion reference (24K · 22K · 18K / Silver 999 · 925 · zero making charges)",
-                phys.get("note", ""),
-            )
-        with c_ph_btn:
-            if st.button(
-                "Fetch live IBJA rates",
-                icon=":material/currency_rupee:",
-                key="btn_fetch_ibja_overview",
-                width="stretch",
-            ):
-                with st.spinner("Fetching live official IBJA physical rates from ibjarates.com..."):
-                    ic, ir = api_post("/v1/actions/fetch-ibja", {})
-                if ic == 200 and isinstance(ir, dict) and ir.get("status") == "SUCCESS":
-                    st.success(f"Updated live IBJA physical rates ({ir.get('rows_upserted', 0)} days archived).")
-                    st.rerun()
-                else:
-                    st.error(f"IBJA fetch failed: {ir}")
-
-        live_ibja = phys.get("live_ibja")
-        mcx_der = phys.get("mcx_derived")
-        if live_ibja and live_ibja.get("breakdown"):
-            st.badge(
-                f"Live IBJA Benchmark ({live_ibja['session_date']})",
-                icon=":material/verified:",
-                color="green",
-            )
-            ibja_rows = live_ibja["breakdown"]
-            with st.grid(min(4, len(ibja_rows)), gap="small"):
-                for item in ibja_rows:
-                    if phys.get("commodity") == "GOLD":
-                        st.metric(
-                            item["purity"],
-                            f"₹{item['incl_gst_per_10g']:,.0f} / 10g",
-                            delta=f"Ex-GST ₹{item['ex_gst_per_10g']:,.0f} · ₹{item['incl_gst_per_1g']:,.0f}/g",
-                            delta_color="off",
-                            border=True,
-                        )
-                    else:
-                        st.metric(
-                            item["purity"],
-                            f"₹{item['incl_gst_per_1kg']:,.0f} / kg",
-                            delta=f"Ex-GST ₹{item['ex_gst_per_1kg']:,.0f} · ₹{item['incl_gst_per_10g']:,.0f}/10g",
-                            delta_color="off",
-                            border=True,
-                        )
-            st.dataframe(
-                pd.DataFrame(ibja_rows),
-                hide_index=True,
-                width="stretch",
-                alt=f"Live IBJA official physical {phys.get('commodity')} purity breakdown without making charges.",
-            )
-        elif mcx_der and mcx_der.get("breakdown"):
-            st.caption(
-                f"MCX-derived physical purity estimate (from MCX {mcx_der['session_date']} settlement "
-                f"₹{mcx_der['mcx_settlement_ex_gst']:,.1f} Ex-GST; click Fetch live IBJA rates for official spot)."
-            )
-            st.dataframe(
-                pd.DataFrame(mcx_der["breakdown"]),
-                hide_index=True,
-                width="stretch",
-                alt=f"MCX-derived {phys.get('commodity')} 24K/22K/18K or 999/925 purity table without making charges.",
-            )
 
 if active_fc and active_fc.get("explanation", {}).get("top_drivers"):
     drivers_df = pd.DataFrame(active_fc["explanation"]["top_drivers"])
