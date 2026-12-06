@@ -1,0 +1,24 @@
+services:
+  cie-api:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./data:/app/data
+      - ./config:/app/config:ro
+    command: ["uvicorn", "cie.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+  cie-ui:
+    build: .
+    ports:
+      - "127.0.0.1:8501:8501"
+    environment:
+      - CIE_API_URL=http://cie-api:8000
+    depends_on:
+      - cie-api
+    volumes:
+      - ./config:/app/config:ro
+    command: ["streamlit", "run", "src/cie/ui/app.py", "--server.address", "0.0.0.0", "--server.port", "8501"]

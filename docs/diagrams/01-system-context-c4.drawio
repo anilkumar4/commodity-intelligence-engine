@@ -1,0 +1,86 @@
+<mxfile host="app.diagrams.net" agent="CIE-Architect" version="24.7.0">
+  <diagram id="sys-ctx-c4" name="01 System Context (C4 L1)">
+    <mxGraphModel dx="1420" dy="860" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1400" pageHeight="900" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="Commodity Intelligence Engine (CIE) — System Context (C4 Level 1) | Stage A Local Personal Research" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=18;fontStyle=1;fontColor=#1F2937;" vertex="1" parent="1">
+          <mxGeometry x="220" y="20" width="960" height="40" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="zone_approved" value="Approved External Data Providers (Verified 2026-12-06)" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#F0FDF4;strokeColor=#16A34A;verticalAlign=top;fontStyle=1;fontSize=13;fontColor=#166534;spacingTop=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="80" width="500" height="600" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="zone_rejected" value="Excluded / Prohibited Sources (Policy Blocked)" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#FEF2F2;strokeColor=#DC2626;verticalAlign=top;fontStyle=1;fontSize=13;fontColor=#991B1B;spacingTop=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="700" width="500" height="160" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="src_mcx" value="MCX India &amp; Personal Broker API&#10;(Bhavcopy Archive + Angel SmartAPI / Kite)&#10;Daily GOLD &amp; SILVER OHLC, OI, Settlement" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#2563EB;fontStyle=1;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="70" y="130" width="440" height="75" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="src_comex" value="Databento GLBX.MDP3 &amp; Alpha Vantage FX_DAILY&#10;(COMEX GC/SI ohlcv-1d + Daily USD/INR, 1 call/day)&#10;Licensed International Parity &amp; FX Inputs" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#2563EB;fontStyle=1;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="70" y="225" width="440" height="75" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="src_ust" value="U.S. Dept. of the Treasury (Public Domain)&#10;Daily Nominal Par Yield Curve &amp; TIPS Real Yield Curve XML&#10;(Primary Gold Real-Rate Driver)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#16A34A;fontStyle=1;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="70" y="320" width="440" height="75" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="src_frb" value="Federal Reserve Board &amp; U.S. BLS (Public Domain)&#10;FRB H.10 Broad USD, G.17 Industrial Prod, BLS CPI/Jobs&#10;(Clean Public-Domain Macro Replacement for FRED)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#16A34A;fontStyle=1;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="70" y="415" width="440" height="75" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="src_cftc" value="U.S. CFTC Socrata &amp; World Bank (Public Domain / CC BY 4.0)&#10;Disaggregated COT (72hh-3qpy, Fri 20:30 UTC Lagged)&#10;+ World Bank Pink Sheet Monthly Context" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#16A34A;fontStyle=1;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="70" y="510" width="440" height="75" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="src_cbic" value="CBIC India Customs &amp; Tax Policy Table&#10;Time-Stamped BCD + AIDC + IGST Regimes&#10;(15% -&gt; 6% Jul 2024 -&gt; 15% May 2026)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#D97706;fontStyle=1;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="70" y="600" width="440" height="65" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="src_blocked" value="ML-PROHIBITED / UNLICENSED FEEDS&#10;• FRED API (Terms ban ML/AI training)&#10;• yfinance / Yahoo Scraping (Anti-scraping ToS)&#10;• LBMA / WGC / Silver Institute (Commercial consent required)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEE2E2;strokeColor=#DC2626;fontStyle=1;fontSize=11;fontColor=#7F1D1D;" vertex="1" parent="1">
+          <mxGeometry x="70" y="745" width="440" height="95" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="cie_box" value="Commodity Intelligence Engine (CIE)&#10;Local Modular Monolith (Python 3.11+ / FastAPI / Streamlit)&#10;&#10;• License-Gated Ingestion &amp; Quality Gate (OK/DEGRADED/BLOCKED)&#10;• Deterministic MCX Roll &amp; India Parity Decomposition&#10;• Walk-Forward Models + Conformal Prediction Intervals (1d/5d/20d)&#10;• Immutable Forecast Accountability Ledger &amp; Auto-Scorer&#10;&#10;[Stage A: localhost:8501 / 127.0.0.1 only — No Trade Execution]" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#6D28D9;strokeWidth=2;fontStyle=1;fontSize=13;fontColor=#3B0764;" vertex="1" parent="1">
+          <mxGeometry x="660" y="250" width="380" height="260" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="actor_owner" value="Research Owner&#10;(Single User / Quant Evaluator)&#10;&#10;Inspects forecasts, uncertainty,&#10;driver attribution, scorecard &amp; data health" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#E0E7FF;strokeColor=#4338CA;fontStyle=1;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1200" y="310" width="60" height="110" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="sebi_note" value="Compliance Boundary:&#10;Stage A/B strictly personal research.&#10;Public launch requires SEBI RA/IA&#10;review + commercial vendor licences." style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;darkOpacity=0.05;fillColor=#FFFBEB;strokeColor=#D97706;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1120" y="540" width="230" height="110" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="e1" value="MCX EOD" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#2563EB;strokeWidth=2;fontSize=11;" edge="1" parent="1" source="src_mcx" target="cie_box">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e2" value="COMEX &amp; FX" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#2563EB;strokeWidth=2;fontSize=11;" edge="1" parent="1" source="src_comex" target="cie_box">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e3" value="Yields &amp; TIPS" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#16A34A;strokeWidth=2;fontSize=11;" edge="1" parent="1" source="src_ust" target="cie_box">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e4" value="Macro &amp; IP" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#16A34A;strokeWidth=2;fontSize=11;" edge="1" parent="1" source="src_frb" target="cie_box">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e5" value="COT &amp; Monthly" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#16A34A;strokeWidth=2;fontSize=11;" edge="1" parent="1" source="src_cftc" target="cie_box">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e6" value="Duty Regimes" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#D97706;strokeWidth=2;fontSize=11;" edge="1" parent="1" source="src_cbic" target="cie_box">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e7" value="BLOCKED BY POLICY" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;dashed=1;strokeColor=#DC2626;strokeWidth=2;fontColor=#DC2626;fontStyle=1;fontSize=11;" edge="1" parent="1" source="src_blocked" target="cie_box">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e8" value="Browser UI (localhost:8501)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#4338CA;strokeWidth=2;fontStyle=1;fontSize=11;" edge="1" parent="1" source="cie_box" target="actor_owner">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

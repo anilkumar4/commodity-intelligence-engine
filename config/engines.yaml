@@ -1,0 +1,63 @@
+engines:
+  - engine_plugin_id: "random_walk_b0"
+    class_path: "cie.engine.plugins.baselines:RandomWalkEngine"
+    version: "1.0.0"
+    role: "BASELINE"
+    instruments: ["MCX:GOLD:FRONT_CONTINUOUS", "MCX:SILVER:FRONT_CONTINUOUS"]
+    horizons: [1, 5, 20]
+    params:
+      lookback_days: 250
+
+  - engine_plugin_id: "drift_b1"
+    class_path: "cie.engine.plugins.baselines:DriftEngine"
+    version: "1.0.0"
+    role: "BASELINE"
+    instruments: ["MCX:GOLD:FRONT_CONTINUOUS", "MCX:SILVER:FRONT_CONTINUOUS"]
+    horizons: [1, 5, 20]
+    params:
+      lookback_days: 250
+
+  - engine_plugin_id: "sarimax_b2"
+    class_path: "cie.engine.plugins.baselines:SarimaxEngine"
+    version: "1.0.0"
+    role: "SHADOW"
+    instruments: ["MCX:GOLD:FRONT_CONTINUOUS", "MCX:SILVER:FRONT_CONTINUOUS"]
+    horizons: [1, 5, 20]
+    params:
+      order: [1, 0, 1]
+
+  - engine_plugin_id: "elastic_net_m1"
+    class_path: "cie.engine.plugins.elastic_net:ElasticNetEngine"
+    version: "1.0.0"
+    role: "SHADOW"
+    instruments: ["MCX:GOLD:FRONT_CONTINUOUS", "MCX:SILVER:FRONT_CONTINUOUS"]
+    horizons: [1, 5, 20]
+    params:
+      alpha: 0.01
+      l1_ratio: 0.3
+      random_state: 42
+
+  - engine_plugin_id: "lgbm_quantile_m2"
+    class_path: "cie.engine.plugins.lightgbm_quantile:LightGBMQuantileEngine"
+    version: "1.0.0"
+    role: "CHAMPION"
+    instruments: ["MCX:GOLD:FRONT_CONTINUOUS", "MCX:SILVER:FRONT_CONTINUOUS"]
+    horizons: [1, 5, 20]
+    params:
+      n_estimators: 120
+      learning_rate: 0.03
+      num_leaves: 15
+      min_child_samples: 25
+      subsample: 0.8
+      colsample_bytree: 0.8
+      random_state: 42
+
+  - engine_plugin_id: "ensemble_m3"
+    class_path: "cie.engine.plugins.ensemble:EnsembleCombinerEngine"
+    version: "1.0.0"
+    role: "SHADOW"
+    instruments: ["MCX:GOLD:FRONT_CONTINUOUS", "MCX:SILVER:FRONT_CONTINUOUS"]
+    horizons: [1, 5, 20]
+    params:
+      constituents: ["elastic_net_m1", "lgbm_quantile_m2"]
+      weights: [0.35, 0.65]

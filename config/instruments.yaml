@@ -1,0 +1,32 @@
+instruments:
+  "MCX:GOLD:FRONT_CONTINUOUS":
+    commodity: "GOLD"
+    venue: "MCX"
+    symbol: "GOLD"
+    quote_unit: "INR/10g"
+    unit_grams: 10.0
+    lot_size_grams: 1000
+    tick_size_inr: 1.0
+    currency: "INR"
+    expiry_cycle: "monthly"
+    tender_days: 3
+    roll_before_tender_days: 2
+    roll_before_expiry_days: 5
+    roll_rule_version: "mcx_pre_tender_v1"
+    horizons_td: [1, 5, 20]
+
+  "MCX:SILVER:FRONT_CONTINUOUS":
+    commodity: "SILVER"
+    venue: "MCX"
+    symbol: "SILVER"
+    quote_unit: "INR/1kg"
+    unit_grams: 1000.0
+    lot_size_grams: 30000
+    tick_size_inr: 1.0
+    currency: "INR"
+    expiry_cycle: "bimonthly"
+    tender_days: 3
+    roll_before_tender_days: 2
+    roll_before_expiry_days: 5
+    roll_rule_version: "mcx_pre_tender_v1"
+    horizons_td: [1, 5, 20]

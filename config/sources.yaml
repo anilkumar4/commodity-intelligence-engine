@@ -1,0 +1,132 @@
+sources:
+  mcx_bhavcopy:
+    provider_name: "MCX India"
+    criticality: "primary"
+    access_method: "web_csv"
+    expected_cadence: "daily"
+    allow_ml_training: true
+    allow_commercial_display: false
+    allow_redistribution: false
+    max_requests_per_min: 10
+    stale_degrade_days: 0
+    stale_block_days: 0
+
+  angel_smartapi:
+    provider_name: "Angel One SmartAPI"
+    criticality: "primary_backup"
+    access_method: "rest_api"
+    expected_cadence: "daily"
+    allow_ml_training: true
+    allow_commercial_display: false
+    allow_redistribution: false
+    max_requests_per_min: 30
+    stale_degrade_days: 1
+    stale_block_days: 2
+
+  comex_databento:
+    provider_name: "Databento GLBX.MDP3 (ohlcv-1d)"
+    criticality: "high"
+    access_method: "rest_api"
+    expected_cadence: "daily"
+    allow_ml_training: true
+    allow_commercial_display: false
+    allow_redistribution: false
+    max_requests_per_min: 30
+    stale_degrade_days: 1
+    stale_block_days: 3
+
+  alpha_fx:
+    provider_name: "Alpha Vantage FX_DAILY (USD/INR)"
+    criticality: "high"
+    access_method: "rest_api"
+    expected_cadence: "daily"
+    allow_ml_training: true
+    allow_commercial_display: false
+    allow_redistribution: false
+    max_requests_per_min: 5
+    stale_degrade_days: 3
+    stale_block_days: 5
+
+  us_treasury:
+    provider_name: "U.S. Dept. of the Treasury (Nominal + TIPS Real)"
+    criticality: "medium"
+    access_method: "xml_feed"
+    expected_cadence: "daily"
+    allow_ml_training: true
+    allow_commercial_display: true
+    allow_redistribution: true
+    max_requests_per_min: 20
+    stale_degrade_days: 4
+    stale_block_days: 7
+
+  frb_h10:
+    provider_name: "Federal Reserve Board H.10 Broad USD & FX"
+    criticality: "contextual"
+    access_method: "csv_sdmx"
+    expected_cadence: "weekly"
+    allow_ml_training: true
+    allow_commercial_display: true
+    allow_redistribution: true
+    max_requests_per_min: 10
+    stale_degrade_days: 10
+    stale_block_days: 21
+
+  frb_g17:
+    provider_name: "Federal Reserve Board G.17 Industrial Production"
+    criticality: "contextual"
+    access_method: "csv_sdmx"
+    expected_cadence: "monthly"
+    allow_ml_training: true
+    allow_commercial_display: true
+    allow_redistribution: true
+    max_requests_per_min: 10
+    stale_degrade_days: 45
+    stale_block_days: 90
+
+  bls_macro:
+    provider_name: "U.S. Bureau of Labor Statistics v2"
+    criticality: "contextual"
+    access_method: "rest_api"
+    expected_cadence: "monthly"
+    allow_ml_training: true
+    allow_commercial_display: true
+    allow_redistribution: true
+    max_requests_per_min: 25
+    stale_degrade_days: 45
+    stale_block_days: 90
+
+  cftc_cot:
+    provider_name: "U.S. CFTC Disaggregated COT (72hh-3qpy)"
+    criticality: "contextual"
+    access_method: "socrata_api"
+    expected_cadence: "weekly"
+    allow_ml_training: true
+    allow_commercial_display: true
+    allow_redistribution: true
+    max_requests_per_min: 20
+    stale_degrade_days: 10
+    stale_block_days: 21
+
+  world_bank:
+    provider_name: "World Bank Commodity Markets Pink Sheet (CC BY 4.0)"
+    criticality: "contextual"
+    access_method: "xlsx_download"
+    expected_cadence: "monthly"
+    allow_ml_training: true
+    allow_commercial_display: true
+    allow_redistribution: true
+    max_requests_per_min: 5
+    stale_degrade_days: 45
+    stale_block_days: 90
+
+  fred_api_prohibited:
+    provider_name: "St. Louis Fed FRED API (Explicitly Blocked by ToS for ML)"
+    criticality: "disabled"
+    access_method: "blocked"
+    expected_cadence: "none"
+    allow_ml_training: false
+    allow_commercial_display: false
+    allow_redistribution: false
+    max_requests_per_min: 0
+    stale_degrade_days: 9999
+    stale_block_days: 9999

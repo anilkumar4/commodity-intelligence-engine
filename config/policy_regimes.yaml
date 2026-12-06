@@ -1,0 +1,27 @@
+policy_regimes:
+  - regime_id: "IN_BULLION_2022_15PCT"
+    commodities: ["GOLD", "SILVER"]
+    effective_from: "2022-07-01"
+    effective_to: "2024-07-22"
+    bcd_pct: 0.10
+    aidc_pct: 0.05
+    igst_pct: 0.03
+    notification_ref: "CBIC Pre-Jul-2024 15% Effective Customs Duty + 3% IGST"
+
+  - regime_id: "IN_BULLION_2024_06PCT"
+    commodities: ["GOLD", "SILVER"]
+    effective_from: "2024-07-23"
+    effective_to: "2026-05-12"
+    bcd_pct: 0.05
+    aidc_pct: 0.01
+    igst_pct: 0.03
+    notification_ref: "Union Budget July 2024 Cut (5% BCD + 1% AIDC + 3% IGST)"
+
+  - regime_id: "IN_BULLION_2026_15PCT"
+    commodities: ["GOLD", "SILVER"]
+    effective_from: "2026-05-13"
+    effective_to: "2099-12-31"
+    bcd_pct: 0.10
+    aidc_pct: 0.05
+    igst_pct: 0.03
+    notification_ref: "CBIC Notification Effective 13 May 2026 (10% BCD + 5% AIDC + 3% IGST)"
